@@ -2,10 +2,17 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #[derive(Clone, Copy)]
+pub struct TargetFingerprint {
+    pub bytes: u64,
+    pub sha256: &'static str,
+}
+
+#[derive(Clone, Copy)]
 pub struct TargetFile {
     pub path: &'static str,
     pub bytes: u64,
     pub sha256: &'static str,
+    pub alternatives: &'static [TargetFingerprint],
 }
 
 #[derive(Clone, Copy)]
@@ -28,7 +35,7 @@ pub struct ImagePatch {
 }
 
 #[derive(Clone, Copy)]
-pub struct InspectionProfile {
+pub struct ImageProfile {
     pub time_date_stamp: u32,
     pub image_size: u32,
     pub patches: &'static [ImagePatch],

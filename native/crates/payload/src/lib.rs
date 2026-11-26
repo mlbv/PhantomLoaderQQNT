@@ -7,6 +7,7 @@ extern crate alloc;
 
 mod capture;
 mod coordinator;
+mod crash_upload;
 mod dispatch;
 mod foreign;
 mod formatting;

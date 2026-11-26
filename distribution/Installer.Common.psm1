@@ -68,11 +68,20 @@ function Get-FileFingerprint {
 
 function Assert-FileFingerprint {
     param([string]$Root, $Entry)
-    if ($Entry.bytes -lt 0 -or [string]$Entry.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw "Invalid fingerprint: $($Entry.path)" }
+    $fingerprints = @([pscustomobject]@{ bytes = $Entry.bytes; sha256 = [string]$Entry.sha256 })
+    if ($Entry.PSObject.Properties.Name -contains 'alternatives' -and $null -ne $Entry.alternatives) {
+        foreach ($alternative in @($Entry.alternatives)) { $fingerprints += $alternative }
+    }
+    foreach ($fingerprint in $fingerprints) {
+        if ($fingerprint.bytes -lt 0 -or [string]$fingerprint.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw "Invalid fingerprint: $($Entry.path)" }
+    }
     $path = Join-SafePath $Root $Entry.path
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required file is missing: $path" }
     $actual = Get-FileFingerprint $path $Entry.path
-    if ($actual.bytes -ne $Entry.bytes -or $actual.sha256 -cne $Entry.sha256) { throw "File fingerprint mismatch: $path" }
+    foreach ($fingerprint in $fingerprints) {
+        if ($actual.bytes -eq $fingerprint.bytes -and $actual.sha256 -ceq $fingerprint.sha256) { return }
+    }
+    throw "File fingerprint mismatch: $path"
 }
 
 function Get-RelativeFiles {

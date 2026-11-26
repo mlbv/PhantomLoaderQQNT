@@ -100,6 +100,25 @@
         "armed": 2,
         "failed": 3
       }
+    },
+    "crashUploads": {
+      "path": "resources/app/win64/crashpad_handler.exe",
+      "timeDateStamp": "0x6ad09029",
+      "imageSize": "0x606000",
+      "patches": [
+        {
+          "name": "uploadThreadConstruction",
+          "rva": "0x00005e65",
+          "expected": "0f 84 70 01 00 00",
+          "replacement": "e9 71 01 00 00 90"
+        },
+        {
+          "name": "startupReportTimer",
+          "rva": "0x000060e2",
+          "expected": "74 67",
+          "replacement": "eb 67"
+        }
+      ]
     }
   },
   "originalPackage": {
@@ -111,8 +130,11 @@
   "files": [
     {
       "path": "QQ.exe",
-      "bytes": 1718832,
-      "sha256": "e470e687479ff6c7c51231de0b0b75d44b9064b7468aa0cba66a5637f2cf0d7b"
+      "bytes": 1718824,
+      "sha256": "b0910849fd0b3d69948928d3e7f53cec0ed5ca9058d826eb729d04e1d648e832",
+      "alternatives": [
+        { "bytes": 1718832, "sha256": "e470e687479ff6c7c51231de0b0b75d44b9064b7468aa0cba66a5637f2cf0d7b" }
+      ]
     },
     {
       "path": "versions/9.9.38-54985/QQNT.dll",

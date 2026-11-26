@@ -36,6 +36,37 @@ fn hook(output: &mut String, name: &str, value: &Value) {
     .unwrap();
 }
 
+fn image_profile(output: &mut String, name: &str, image: &Value, patches: &Value) {
+    let image_size = rva(&image["imageSize"]);
+    writeln!(output, "pub const {name}: ImageProfile = ImageProfile {{ time_date_stamp: {:#x}, image_size: {image_size:#x}, patches: &[", rva(&image["timeDateStamp"])).unwrap();
+    let mut ranges = Vec::new();
+    for patch in patches.as_array().unwrap() {
+        let start = rva(&patch["rva"]);
+        let expected = signature(&patch["expected"]);
+        let replacement = signature(&patch["replacement"]);
+        assert!(!expected.is_empty(), "empty image patch");
+        assert_eq!(
+            expected.len(),
+            replacement.len(),
+            "image patch length mismatch"
+        );
+        let end = start
+            .checked_add(expected.len())
+            .expect("image patch range overflow");
+        assert!(end <= image_size, "image patch outside image");
+        assert!(
+            ranges
+                .iter()
+                .all(|&(left, right)| end <= left || start >= right),
+            "overlapping image patches"
+        );
+        ranges.push((start, end));
+        writeln!(output, "ImagePatch {{ rva: {start:#x}, expected: &{expected:?}, replacement: &{replacement:?} }},").unwrap();
+    }
+    assert!(!ranges.is_empty(), "missing image patches");
+    writeln!(output, "] }};").unwrap();
+}
+
 fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../..");
     let path = root.join("distribution/profile.json");
@@ -86,14 +117,30 @@ fn main() {
     writeln!(output, "];").unwrap();
     writeln!(output, "pub const FILES: &[TargetFile] = &[").unwrap();
     for file in profile["files"].as_array().unwrap() {
-        writeln!(
+        write!(
             output,
-            "TargetFile {{ path: {:?}, bytes: {}, sha256: {:?} }},",
+            "TargetFile {{ path: {:?}, bytes: {}, sha256: {:?}, alternatives: &[",
             file["path"].as_str().unwrap(),
             number(&file["bytes"]),
             file["sha256"].as_str().unwrap()
         )
         .unwrap();
+        let empty: &[Value] = &[];
+        let alternatives = file.get("alternatives").map_or(empty, |value| {
+            value
+                .as_array()
+                .expect("file alternatives must be an array")
+        });
+        for alternative in alternatives {
+            write!(
+                output,
+                "TargetFingerprint {{ bytes: {}, sha256: {:?} }},",
+                number(&alternative["bytes"]),
+                alternative["sha256"].as_str().unwrap()
+            )
+            .unwrap();
+        }
+        writeln!(output, "] }},").unwrap();
     }
     writeln!(output, "];").unwrap();
     let wrapper = &profile["native"]["wrapper"];
@@ -135,36 +182,25 @@ fn main() {
     ] {
         hook(&mut output, name, &wrapper["hooks"][key]);
     }
-    writeln!(output, "pub const INSPECTION_PROFILE: InspectionProfile = InspectionProfile {{ time_date_stamp: WRAPPER_TIMESTAMP, image_size: WRAPPER_IMAGE_SIZE, patches: &[").unwrap();
-    let mut ranges = Vec::new();
-    for patch in wrapper["inspectionPatches"].as_array().unwrap() {
-        let start = rva(&patch["rva"]);
-        let expected = signature(&patch["expected"]);
-        let replacement = signature(&patch["replacement"]);
-        assert!(!expected.is_empty(), "empty image patch");
-        assert_eq!(
-            expected.len(),
-            replacement.len(),
-            "image patch length mismatch"
-        );
-        let end = start
-            .checked_add(expected.len())
-            .expect("image patch range overflow");
-        assert!(
-            end <= rva(&wrapper["imageSize"]),
-            "image patch outside image"
-        );
-        assert!(
-            ranges
-                .iter()
-                .all(|&(left, right)| end <= left || start >= right),
-            "overlapping image patches"
-        );
-        ranges.push((start, end));
-        writeln!(output, "ImagePatch {{ rva: {start:#x}, expected: &{expected:?}, replacement: &{replacement:?} }},").unwrap();
-    }
-    assert!(!ranges.is_empty(), "missing inspection patches");
-    writeln!(output, "] }};").unwrap();
+    image_profile(
+        &mut output,
+        "INSPECTION_PROFILE",
+        wrapper,
+        &wrapper["inspectionPatches"],
+    );
+    let crash = &profile["native"]["crashUploads"];
+    image_profile(
+        &mut output,
+        "CRASH_UPLOAD_PROFILE",
+        crash,
+        &crash["patches"],
+    );
+    writeln!(
+        output,
+        "pub const CRASH_HANDLER_PATH: &str = {:?};",
+        crash["path"].as_str().unwrap()
+    )
+    .unwrap();
     let task = &wrapper["taskLayout"];
     let string = &task["string"];
     writeln!(output, "pub const TASK_LAYOUT: TaskLayout = TaskLayout {{ kind_offset: {}, program_offset: {}, program_types: &{:?}, string: ForeignStringLayout {{ bytes: {}, long_flag_mask: {}, long_length_offset: {}, long_data_offset: {}, short_data_offset: {}, short_length_shift: {} }} }};",

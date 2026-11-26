@@ -9,7 +9,7 @@ use core::{
     sync::atomic::{AtomicPtr, Ordering},
 };
 use neohook::Platform;
-use platform::profile::{INSPECTION_PROFILE, InspectionProfile};
+use platform::profile::{INSPECTION_PROFILE, ImageProfile};
 use windows_sys::Win32::{
     Foundation::{ERROR_ALREADY_EXISTS, ERROR_PROC_NOT_FOUND, HANDLE, HMODULE},
     System::{
@@ -71,7 +71,7 @@ struct Api {
     canonical: [*const u8; 2],
     compare_object_handles: CompareObjectHandles,
     query_virtual_memory: QueryVirtualMemory,
-    profile: InspectionProfile,
+    profile: ImageProfile,
 }
 
 static INSTALL_LOCK: runtime::Lock = runtime::Lock::new();
@@ -112,7 +112,7 @@ unsafe fn resolve(module: HMODULE, name: &CStr) -> Result<*const u8, u32> {
     }
 }
 
-unsafe fn install(profile: InspectionProfile) -> Result<(), u32> {
+unsafe fn install(profile: ImageProfile) -> Result<(), u32> {
     let _lock = INSTALL_LOCK.lock();
     if !API.load(Ordering::Acquire).is_null() {
         return Err(ERROR_ALREADY_EXISTS);
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn FixtureArmInspection(
                     .into_boxed_slice(),
             ),
         }]));
-        install(InspectionProfile {
+        install(ImageProfile {
             time_date_stamp: timestamp,
             image_size,
             patches,

@@ -104,6 +104,12 @@ unsafe fn module_loaded(module: HMODULE) {
                 .all(|(&wide, &byte)| wide <= 127 && (wide as u8).eq_ignore_ascii_case(&byte))
         {
             log(format_args!("QQNT.dll loaded at {module:p}"));
+            if let Err(error) = crate::crash_upload::initialize(module, path) {
+                log(format_args!(
+                    "crash upload interception failed error={error:#x}"
+                ));
+                runtime::fatal();
+            }
             patch_verifier(module);
             if native::register(module) {
                 log(format_args!("registered phantomloader_native"));
@@ -164,7 +170,7 @@ unsafe extern "system" fn load_a(name: *const c_char) -> HMODULE {
     }
 }
 
-unsafe fn install_iat(
+pub(crate) unsafe fn install_iat(
     module: HMODULE,
     name: &CStr,
     replacement: *mut c_void,

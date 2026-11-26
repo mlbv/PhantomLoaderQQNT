@@ -203,7 +203,13 @@ impl ValidatedTarget {
         for expected in profile.files {
             let path = root.join(expected.path);
             let mut file = locked_file(&path)?;
-            if size(&file, &path)? != expected.bytes {
+            let actual_bytes = size(&file, &path)?;
+            let known_size = actual_bytes == expected.bytes
+                || expected
+                    .alternatives
+                    .iter()
+                    .any(|alternative| alternative.bytes == actual_bytes);
+            if !known_size {
                 return Err(format!("File size mismatch: {}", path.display()));
             }
             let mut hash = Sha256::new();
@@ -216,7 +222,13 @@ impl ValidatedTarget {
                 }
                 hash.update(&buffer[..read]);
             }
-            if format!("{:x}", hash.finalize()) != expected.sha256 {
+            let actual_sha256 = format!("{:x}", hash.finalize());
+            let matches_primary =
+                actual_bytes == expected.bytes && actual_sha256 == expected.sha256;
+            let matches_alternative = expected.alternatives.iter().any(|alternative| {
+                actual_bytes == alternative.bytes && actual_sha256 == alternative.sha256
+            });
+            if !matches_primary && !matches_alternative {
                 return Err(format!("SHA-256 mismatch: {}", path.display()));
             }
             startup_locks.push(file);
