@@ -13,7 +13,7 @@ use crate::Result;
 pub struct Options {
     pub executable: Option<PathBuf>,
     pub payload: Option<PathBuf>,
-    pub reporter: Option<(PathBuf, PathBuf)>,
+    pub capture_directory: Option<PathBuf>,
     pub wait: bool,
     pub check_only: bool,
     pub arguments: Vec<OsString>,
@@ -45,15 +45,13 @@ fn parse_mode(arguments: impl IntoIterator<Item = OsString>, fixture: bool) -> R
     let mut options = Options {
         executable: None,
         payload: None,
-        reporter: None,
+        capture_directory: None,
         wait: false,
         check_only: false,
         arguments: Vec::new(),
         #[cfg(feature = "testhost")]
         test_dll: None,
     };
-    let mut reporter = None;
-    let mut capture_directory = None;
     while let Some(arg) = args.next() {
         if arg == "--" {
             options.arguments.extend(args);
@@ -61,7 +59,6 @@ fn parse_mode(arguments: impl IntoIterator<Item = OsString>, fixture: bool) -> R
         }
         let takes_path = arg == "-exe"
             || arg == "-payload"
-            || arg == "-reporter"
             || arg == "-capture-directory"
             || cfg!(feature = "testhost") && fixture && arg == "-dll";
         if takes_path {
@@ -72,9 +69,11 @@ fn parse_mode(arguments: impl IntoIterator<Item = OsString>, fixture: bool) -> R
             match arg.to_str() {
                 Some("-exe") => options.executable = Some(path),
                 Some("-payload") => options.payload = Some(path),
-                Some("-reporter") => set_once(&mut reporter, path, "-reporter")?,
                 Some("-capture-directory") => {
-                    set_once(&mut capture_directory, path, "-capture-directory")?
+                    if path.as_os_str().is_empty() {
+                        return Err("-capture-directory requires a nonempty path".into());
+                    }
+                    set_once(&mut options.capture_directory, path, "-capture-directory")?
                 }
                 #[cfg(feature = "testhost")]
                 Some("-dll") => options.test_dll = Some(path),
@@ -95,16 +94,7 @@ fn parse_mode(arguments: impl IntoIterator<Item = OsString>, fixture: bool) -> R
             }
         }
     }
-    options.reporter = match (reporter, capture_directory) {
-        (None, None) => None,
-        (Some(script), Some(directory))
-            if !script.as_os_str().is_empty() && !directory.as_os_str().is_empty() =>
-        {
-            Some((script, directory))
-        }
-        _ => return Err("-reporter and -capture-directory require nonempty paths together".into()),
-    };
-    if options.reporter.is_some() && options.wait {
+    if options.capture_directory.is_some() && options.wait {
         return Err("-wait cannot be combined with the capture reporter lifetime monitor".into());
     }
     Ok(Command::Launch(options))
@@ -148,4 +138,41 @@ pub fn command_line(executable: &OsStr, arguments: &[OsString]) -> OsString {
         command.push(quote_argument(argument));
     }
     command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_arguments(arguments: &[&str]) -> Result<Command> {
+        parse(arguments.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn capture_directory_configures_native_reporting_without_a_script() {
+        let Command::Launch(options) =
+            parse_arguments(&["-capture-directory", "C:\\captures", "--", "--qq-argument"])
+                .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            options.capture_directory,
+            Some(PathBuf::from("C:\\captures"))
+        );
+        assert_eq!(options.arguments, [OsString::from("--qq-argument")]);
+        assert!(parse_arguments(&["-reporter", "C:\\Report-Capture.ps1"]).is_err());
+        assert!(parse_arguments(&["-capture-directory", ""]).is_err());
+        assert!(parse_arguments(&["-capture-directory"]).is_err());
+        assert!(
+            parse_arguments(&[
+                "-capture-directory",
+                "C:\\captures",
+                "-capture-directory",
+                "C:\\other"
+            ])
+            .is_err()
+        );
+        assert!(parse_arguments(&["-capture-directory", "C:\\captures", "-wait"]).is_err());
+    }
 }

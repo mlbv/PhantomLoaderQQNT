@@ -60,14 +60,18 @@ impl<'de> Deserialize<'de> for Selectors {
                 mut map: A,
             ) -> std::result::Result<Selectors, A::Error> {
                 let mut selectors = Selectors(std::array::from_fn(|_| None));
+                let mut keys = std::collections::HashSet::new();
                 while let Some(key) = map.next_key::<String>()? {
+                    if !keys.insert(key.clone()) {
+                        return Err(de::Error::custom("duplicate version selector field"));
+                    }
                     if let Some(index) = SELECTORS.iter().position(|name| *name == key) {
                         if selectors.0[index].is_some() {
                             return Err(de::Error::custom("duplicate version selector"));
                         }
                         selectors.0[index] = Some(map.next_value::<String>()?);
                     } else {
-                        if key.eq_ignore_ascii_case("readyVersion") {
+                        if SELECTORS.iter().any(|name| key.eq_ignore_ascii_case(name)) {
                             return Err(de::Error::custom("incorrect version selector field case"));
                         }
                         let raw = map.next_value::<&RawValue>()?;
@@ -142,6 +146,21 @@ impl<'de> DeserializeSeed<'de> for UnknownValue {
 }
 
 pub fn validate_version_selector(json: &[u8], profile: &TargetProfile<'_>) -> Result<()> {
+    validate_selectors(json, profile, false).map(|_| ())
+}
+
+pub fn validate_version_selector_for_setup(
+    json: &[u8],
+    profile: &TargetProfile<'_>,
+) -> Result<Option<String>> {
+    validate_selectors(json, profile, true)
+}
+
+fn validate_selectors(
+    json: &[u8],
+    profile: &TargetProfile<'_>,
+    allow_pending: bool,
+) -> Result<Option<String>> {
     const INVALID: &str = "versions/config.json must be valid UTF-8 JSON with unique top-level curVersion, baseVersion and buildId strings, an optional readyVersion string, and an empty readyInstaller string when present";
     if json.is_empty() || json.len() as u64 > MAX_SELECTOR_BYTES {
         return Err(INVALID.into());
@@ -151,7 +170,7 @@ pub fn validate_version_selector(json: &[u8], profile: &TargetProfile<'_>) -> Re
     for index in [0, 3, 4] {
         let actual = selectors.0[index].as_deref().unwrap_or("");
         let expected = if index == 4 { "" } else { profile.qq_version };
-        if actual != expected && !(index == 3 && actual.is_empty()) {
+        if actual != expected && !(index == 3 && (actual.is_empty() || allow_pending)) {
             return Err(format!(
                 "Unsupported versions/config.json selector: {}",
                 SELECTORS[index]
@@ -167,7 +186,47 @@ pub fn validate_version_selector(json: &[u8], profile: &TargetProfile<'_>) -> Re
     {
         return Err("Unsupported versions/config.json selector: baseVersion/buildId pair".into());
     }
-    Ok(())
+    Ok(selectors.0[3]
+        .clone()
+        .filter(|pending| !pending.is_empty() && pending != profile.qq_version))
+}
+
+/// Clears only readyVersion's JSON value, retaining unknown fields and number encodings.
+pub fn clear_unsupported_pending_update(
+    json: &[u8],
+    profile: &TargetProfile<'_>,
+) -> Result<Option<Vec<u8>>> {
+    if validate_version_selector_for_setup(json, profile)?.is_none() {
+        return Ok(None);
+    }
+    struct ReadyValue;
+    impl<'de> Visitor<'de> for ReadyValue {
+        type Value = &'de RawValue;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("a selector object")
+        }
+        fn visit_map<A: MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut ready = None;
+            while let Some(key) = map.next_key::<String>()? {
+                let value = map.next_value::<&RawValue>()?;
+                if key == "readyVersion" {
+                    ready = Some(value);
+                }
+            }
+            ready.ok_or_else(|| de::Error::custom("missing readyVersion"))
+        }
+    }
+    let text = std::str::from_utf8(json).map_err(|e| e.to_string())?;
+    let value = serde_json::Deserializer::from_str(text)
+        .deserialize_map(ReadyValue)
+        .map_err(|e| e.to_string())?;
+    let offset = value.get().as_ptr() as usize - text.as_ptr() as usize;
+    let mut cleared = text.to_owned();
+    cleared.replace_range(offset..offset + value.get().len(), "\"\"");
+    Ok(Some(cleared.into_bytes()))
 }
 
 pub struct ValidatedTarget {
@@ -177,6 +236,18 @@ pub struct ValidatedTarget {
 
 impl ValidatedTarget {
     pub fn validate(executable: &Path, profile: &TargetProfile<'_>) -> Result<Self> {
+        Self::validate_inner(executable, profile, false)
+    }
+
+    pub fn validate_for_setup(executable: &Path, profile: &TargetProfile<'_>) -> Result<Self> {
+        Self::validate_inner(executable, profile, true)
+    }
+
+    fn validate_inner(
+        executable: &Path,
+        profile: &TargetProfile<'_>,
+        allow_pending: bool,
+    ) -> Result<Self> {
         let executable =
             full_path(executable).map_err(|error| format!("Cannot resolve -exe: {error}"))?;
         if !executable
@@ -197,8 +268,13 @@ impl ValidatedTarget {
         selector
             .read_exact(&mut json)
             .map_err(|error| format!("Cannot read {}: {error}", selector_path.display()))?;
-        validate_version_selector(&json, profile)?;
-        let mut startup_locks = vec![selector];
+        validate_selectors(&json, profile, allow_pending)?;
+        // Setup atomically replaces the selector while retaining all pinned image locks.
+        let mut startup_locks = if allow_pending {
+            Vec::new()
+        } else {
+            vec![selector]
+        };
         let mut buffer = vec![0; 1024 * 1024];
         for expected in profile.files {
             let path = root.join(expected.path);
@@ -268,4 +344,63 @@ pub fn read_payload(path: &Path) -> Result<Vec<u8>> {
     file.read_exact(&mut bytes)
         .map_err(|error| format!("ReadFile(payload) failed: {error}"))?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod setup_tests {
+    use super::*;
+    #[test]
+    fn pending_update_clear_preserves_unknown_json_and_validates_native_selectors() {
+        let profile = TargetProfile::supported();
+        let json = format!(
+            r#"{{"curVersion":"{}","baseVersion":"{}","buildId":"{}","readyVersion":"future-build","unknown":{{"large":1e999,"escaped":"\u0061"}}}}"#,
+            profile.qq_version,
+            profile.selector_bases[0].base_version,
+            profile.selector_bases[0].build_id
+        );
+        assert!(validate_version_selector(json.as_bytes(), &profile).is_err());
+        assert_eq!(
+            validate_version_selector_for_setup(json.as_bytes(), &profile)
+                .unwrap()
+                .as_deref(),
+            Some("future-build")
+        );
+        let cleared = clear_unsupported_pending_update(json.as_bytes(), &profile)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(cleared.clone()).unwrap(),
+            json.replace("future-build", "")
+        );
+        validate_version_selector(&cleared, &profile).unwrap();
+        assert!(
+            clear_unsupported_pending_update(&cleared, &profile)
+                .unwrap()
+                .is_none()
+        );
+    }
+    #[test]
+    fn setup_refuses_pending_installers_case_aliases_and_duplicate_fields() {
+        let profile = TargetProfile::supported();
+        let base = format!(
+            r#""curVersion":"{}","baseVersion":"{}","buildId":"{}","readyVersion":"future-build""#,
+            profile.qq_version,
+            profile.selector_bases[0].base_version,
+            profile.selector_bases[0].build_id
+        );
+        for extra in [
+            r#","readyInstaller":"pending.exe""#,
+            r#","ReadyInstaller":"""#,
+            r#","readyVersion":"again""#,
+            r#","x":1,"x":2"#,
+        ] {
+            let json = format!("{{{base}{extra}}}");
+            assert!(
+                clear_unsupported_pending_update(json.as_bytes(), &profile).is_err(),
+                "{extra}"
+            );
+        }
+        let json = format!("{{{base}}}").replace(profile.qq_version, "other-build");
+        assert!(validate_version_selector_for_setup(json.as_bytes(), &profile).is_err());
+    }
 }

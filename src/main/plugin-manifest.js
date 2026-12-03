@@ -19,6 +19,25 @@ function isWithin(directory, file) {
         !path.isAbsolute(relative);
 }
 
+function isWithinOrEqual(directory, file) {
+    const relative = path.relative(directory, file);
+    return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(relative));
+}
+
+function validateNativeAddons(directory, addons) {
+    if (addons == null) return;
+    if (!Array.isArray(addons) || !addons.every(entry => isString(entry) && entry.length > 0)) {
+        throw new Error("Plugin native_addons must be an array of paths");
+    }
+    for (const entry of addons) {
+        if (path.isAbsolute(entry) ||
+            !isWithinOrEqual(directory, path.resolve(directory, entry))) {
+            throw new Error(`Plugin native addon path must be inside the plugin directory: ${entry}`);
+        }
+    }
+}
+
 function validateEntry(directory, entry, kind) {
     const candidate = path.resolve(directory, entry);
     if (path.isAbsolute(entry) || !isWithin(directory, candidate)) {
@@ -52,6 +71,7 @@ function readPluginManifest(directory, { staged = false } = {}) {
         throw new Error("Plugin authors must be an array of names and links");
     }
     if (manifest.injects != null && !isObject(manifest.injects)) throw new Error("Invalid plugin entries");
+    validateNativeAddons(directory, manifest.native_addons);
 
     if (staged && (manifest.manifest_version !== 4 || !/^[a-zA-Z0-9_-]+$/.test(manifest.slug) ||
         ![manifest.name, manifest.description, manifest.version].every(isString) || !manifest.authors)) {
@@ -67,4 +87,4 @@ function readPluginManifest(directory, { staged = false } = {}) {
     return manifest;
 }
 
-module.exports = { isPluginSlug, isWithin, readPluginManifest };
+module.exports = { isPluginSlug, isWithin, isWithinOrEqual, readPluginManifest };

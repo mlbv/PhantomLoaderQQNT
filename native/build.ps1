@@ -8,6 +8,7 @@ param(
     [string]$Features,
     [string]$TargetDirectory,
     [switch]$Offline,
+    [switch]$Diagnostics,
     [string]$ArchiveDirectory
 )
 foreach ($module in @('Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Utility')) {
@@ -15,6 +16,9 @@ foreach ($module in @('Microsoft.PowerShell.Management', 'Microsoft.PowerShell.U
 }
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -eq 'true' -and ($Diagnostics -or $Features -match 'diagnostics-collection')) {
+    throw 'The diagnostics collector is a local debug feature and must not be built in CI.'
+}
 & (Join-Path $PSScriptRoot 'prepare-dependencies.ps1') -Offline:$Offline -ArchiveDirectory $ArchiveDirectory
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $cargoHome = if ($env:CARGO_HOME) { [IO.Path]::GetFullPath($env:CARGO_HOME) } else { Join-Path $env:USERPROFILE '.cargo' }
@@ -34,7 +38,10 @@ $flags += '-Ctarget-feature=+crt-static'
 $arguments = @('build', '--manifest-path', (Join-Path $PSScriptRoot 'Cargo.toml'), '--release', '--locked')
 if ($Offline) { $arguments += '--offline' }
 if ($Package) { $arguments += @('-p', $Package) }
-if ($Features) { $arguments += @('--features', $Features) }
+$featureList = @()
+if ($Features) { $featureList += @($Features -split ',') }
+if ($Diagnostics) { $featureList += 'phantomloader-payload/diagnostics-collection' }
+if ($featureList.Count -gt 0) { $arguments += @('--features', ($featureList -join ',')) }
 if ($TargetDirectory) { $arguments += @('--target-dir', $TargetDirectory) }
 try {
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join $separator

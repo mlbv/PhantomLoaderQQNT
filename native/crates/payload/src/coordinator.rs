@@ -29,6 +29,7 @@ use windows_sys::Win32::{
 type Handler = unsafe extern "system" fn(*mut EXCEPTION_POINTERS) -> i32;
 type AddHandler = unsafe extern "system" fn(u32, Option<Handler>) -> *mut c_void;
 type Environment = unsafe extern "system" fn(*const u16, *mut u16, u32) -> u32;
+type SetEnvironment = unsafe extern "system" fn(*const u16, *const u16) -> i32;
 type CreateEvent =
     unsafe extern "system" fn(*const SECURITY_ATTRIBUTES, i32, i32, *const u16) -> HANDLE;
 type Event = unsafe extern "system" fn(HANDLE) -> i32;
@@ -86,7 +87,36 @@ unsafe fn resolve(
     unsafe { runtime::resolve(module, name) }.ok_or(ERROR_PROC_NOT_FOUND)
 }
 
-unsafe fn connect(environment: Environment) -> Result<HANDLE, u32> {
+const LOADER_ENVIRONMENT: &[&str] = &[
+    ENVIRONMENT_VARIABLE,
+    "PHANTOMLOADERQQNT_PROFILE",
+    "LITELOADERQQNT_PROFILE",
+];
+
+unsafe fn clear_environment(set_environment: SetEnvironment, name: &str) -> Result<(), u32> {
+    let mut wide = [0u16; 64];
+    if name.len() + 1 > wide.len() {
+        return Err(ERROR_INSUFFICIENT_BUFFER);
+    }
+    for (index, byte) in name.bytes().enumerate() {
+        wide[index] = u16::from(byte);
+    }
+    wide[name.len()] = 0;
+    let host = runtime::api();
+    unsafe { (host.set_last_error)(0) };
+    if unsafe { set_environment(wide.as_ptr(), ptr::null()) } == 0 {
+        let error = unsafe { (host.get_last_error)() };
+        if error != ERROR_ENVVAR_NOT_FOUND {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+unsafe fn connect(
+    environment: Environment,
+    set_environment: SetEnvironment,
+) -> Result<HANDLE, u32> {
     unsafe {
         let host = runtime::api();
         let mut name = [0u16; ENVIRONMENT_VARIABLE.len() + 1];
@@ -132,6 +162,12 @@ unsafe fn connect(environment: Environment) -> Result<HANDLE, u32> {
         if pipe == INVALID_HANDLE_VALUE {
             return Err((host.get_last_error)());
         }
+        for name in LOADER_ENVIRONMENT {
+            if let Err(error) = clear_environment(set_environment, name) {
+                (host.close_handle)(pipe);
+                return Err(error);
+            }
+        }
         Ok(pipe)
     }
 }
@@ -158,6 +194,8 @@ pub fn initialize() -> Result<(), u32> {
         let add_handler: AddHandler =
             mem::transmute(resolve(module, c"AddVectoredExceptionHandler")?);
         let environment: Environment = mem::transmute(resolve(module, c"GetEnvironmentVariableW")?);
+        let set_environment: SetEnvironment =
+            mem::transmute(resolve(module, c"SetEnvironmentVariableW")?);
         let mut native_name = [0u16; 10];
         for (destination, source) in native_name.iter_mut().zip(c"ntdll.dll".to_bytes()) {
             *destination = u16::from(*source);
@@ -185,7 +223,7 @@ pub fn initialize() -> Result<(), u32> {
                 provider(2, c"NtWriteFile")?,
             ],
         };
-        functions.pipe = connect(environment)?;
+        functions.pipe = connect(environment, set_environment)?;
         if add_handler(1, Some(exception_handler)).is_null() {
             let error = (host.get_last_error)();
             if (host.close_handle)(functions.pipe) == 0 {

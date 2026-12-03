@@ -3,7 +3,7 @@
 
 # Native runtime architecture
 
-PhantomLoader obtains control before QQNT's application startup by creating QQ suspended and manually mapping its native payload before the primary thread resumes. The launcher, `phantomloader.exe`, coordinates this startup, while `phantomloader_payload.dll` supplies the verifier patch, main-process native binding and capture guard inside QQ. Once the JavaScript loader starts, plugins can install native hooks before it hands control to QQ's application launcher, establishing the execution order shown below.
+PhantomLoader obtains control before QQNT's application startup by creating QQ suspended and manually mapping its native payload before the primary thread resumes. The installed `PhantomLoader.exe launch` command verifies the installation and starts `payload/phantomloader.exe`, which coordinates this startup, while `phantomloader_payload.dll` supplies the verifier patch, main-process native binding and capture guard inside QQ. Once the JavaScript loader starts, plugins can install native hooks before it hands control to QQ's application launcher, establishing the execution order shown below.
 
 This guide explains the runtime's structure and the reasons behind its main design choices, with source references for details better understood directly in code. [Native hooks for plugins](../docs/native.md) provides the complete plugin example and API contract, while [the distribution reference](../docs/distribution.md) describes installation and packaging.
 
@@ -55,20 +55,21 @@ The launcher remains alive to coordinate later entry changes and monitor QQ's ex
 
 ## Components
 
-The [Cargo workspace](Cargo.toml) divides these responsibilities among four crates, separating process control, in-process execution, shared definitions and the embedding of the hook backend.
+The [Cargo workspace](Cargo.toml) divides these responsibilities among five crates, separating process control, in-process execution, shared definitions and the embedding of the hook backend.
 
 | Component | Responsibility |
 | --- | --- |
-| [launcher](crates/launcher/src/lib.rs) | Validate the installation, create QQ, map the payload, coordinate patches and monitor exits. |
+| [setup](crates/setup/src/lib.rs) | Validate bundles, install and remove owned files, create shortcuts and launch the installed runtime. |
+| [launcher](crates/launcher/src/lib.rs) | Validate the installation, create QQ, map the payload, coordinate patches and report capture outcomes after exit. |
 | [payload](crates/payload/src/lib.rs) | Intercept startup, register the binding, manage hook lifetimes and capture DLVM programs. |
 | [platform](crates/platform/src/lib.rs) | Share bootstrap/coordinator ABIs and generate typed compatibility-profile constants. |
 | [neohook-embed](crates/neohook-embed/src/lib.rs) | Own generated hook code, relocation maps and unwind registrations, using the payload's Windows callbacks. |
 
-The payload's `neohook` dependency refers to the local embedding crate, which delegates target resolution, iced-x86 relocation and unwind-code translation to prepared upstream NeoHook. Installation and reporting remain outside this workspace, with distribution scripts modifying the package entry and presenting capture reports after the QQ process exits.
+The payload's `neohook` dependency refers to the local embedding crate, which delegates target resolution, iced-x86 relocation and unwind-code translation to prepared upstream NeoHook. The setup crate modifies the package entry through a recoverable installation transaction. The launcher presents local capture reports after QQ exits.
 
 ## Getting control before QQ's application starts
 
-[Launcher startup](crates/launcher/src/lib.rs) validates the selected installation against [the compatibility profile](../distribution/profile.json), starts the patch coordinator and creates QQ with its primary thread suspended. Validation retains file handles until QQ resumes, preventing the checked startup files from being replaced during injection; the exact checks are defined in [target.rs](crates/launcher/src/target.rs).
+[Launcher startup](crates/launcher/src/lib.rs) validates the selected installation against [the compatibility profile](../distribution/profile.json), starts the patch coordinator and creates QQ with its primary thread suspended and the desktop shell as its parent. Validation retains file handles until QQ resumes, preventing the checked startup files from being replaced during injection; the exact checks are defined in [target.rs](crates/launcher/src/target.rs).
 
 The launcher then maps the payload, supplies its bootstrap context and starts a remote bootstrap thread, as implemented in [process.rs](crates/launcher/src/process.rs). QQ's primary thread resumes only after successful payload initialization; if startup fails while the child remains suspended, the launcher terminates that child.
 
@@ -78,7 +79,9 @@ From there, [src/main.js](../src/main.js) installs Electron transport and preloa
 
 ## Build-specific inspection patches
 
-The compatibility profile selects six wrapper routes: signing-stack classification, disk-versus-memory code comparison, handle/name inspection, environment collection, self-process executable-region collection, and parent-process identity. Their patches retain the existing signing continuation, use the checksum collector's disabled path, construct a valid empty handle result, force the environment collector's empty branch, report an empty region list, and take the parent probe's no-parent path. Other environment-sensitive collection, such as the fixed virtualization-marker provider, and authentication work remain in place.
+The compatibility profile selects three wrapper routes for exact-build patching: signing-stack classification, handle/name inspection and self-process executable-region collection. Their patches retain the existing signing continuation, construct a valid empty handle result and report an empty private-executable-region list. The signed 1.2.0 profile additionally patched the disk-versus-memory code comparison, environment collection and parent-process identity; those routes are now left stock because the installed module files match their on-disk copies, loader environment variables are removed before the environment collector runs, and QQ is created with the desktop shell as its parent. Other environment-sensitive collection, such as the fixed virtualization-marker provider, and authentication work remain in place.
+
+Core startup also asks the payload to install the native addon filters described under [declared native addons](../docs/compatibility.md#declared-native-addons), independently of the capture setting and of whether any plugin declares an addon.
 
 [protection.rs](crates/payload/src/protection.rs) installs observers for `NtMapViewOfSection` and `NtMapViewOfSectionEx` during payload bootstrap, independently of the capture setting. It validates the complete patch set before writing to a newly mapped matching executable image and terminates on a guard or write failure. Non-executable image views used for file inspection retain their original bytes and protections. Observing the mapping return provides an earlier boundary than `LdrLoadDll` return, while avoiding external-module calls from a DLL notification callback.
 
@@ -90,13 +93,13 @@ These changes target verified routes in the selected QQNT build. They do not con
 
 Manual mapping keeps the payload out of the Windows loader's module list, so enumeration through `K32EnumProcessModules` does not return it as a loaded DLL. Although `LoadLibrary` would simplify loading, it would register the payload in that list; the launcher instead copies it into private memory and initializes it explicitly.
 
-This choice transfers relocation, page protection, bootstrap API resolution and unwind registration from the Windows loader to the launcher and payload, increasing their implementation responsibilities. The import-free, CRT-free payload and explicit [bootstrap context](crates/platform/src/context.rs) keep those responsibilities bounded, while the launcher itself remains an ordinary Windows executable. The corresponding code is best followed in [image.rs](crates/launcher/src/image.rs), [process.rs](crates/launcher/src/process.rs) and [runtime.rs](crates/payload/src/runtime.rs), where the mapping and initialization steps are implemented.
+This choice transfers relocation, page protection, bootstrap API resolution and unwind registration from the Windows loader to the launcher and payload, increasing their implementation responsibilities. The import-free, CRT-free payload and explicit [bootstrap context](crates/platform/src/context.rs) keep those responsibilities bounded, while the setup, UI launcher and injector remain ordinary Windows executables. The corresponding code is best followed in [image.rs](crates/launcher/src/image.rs), [process.rs](crates/launcher/src/process.rs) and [runtime.rs](crates/payload/src/runtime.rs), where the mapping and initialization steps are implemented.
 
 Plugins use the same resident hook engine, so attaching a hook creates private gateway and trampoline code without loading an additional hook-engine DLL. A callback helper loaded separately through `require("helper.node")` remains a registered DLL, however, because using the payload's hook engine does not alter the helper's loading path.
 
 ## Inspection limits
 
-Manual mapping provides a narrow concealment property: the payload and generated hook code are absent from ordinary Windows loader module enumeration, including `K32EnumProcessModules`. The platform does not conceal the surrounding memory, execution state or operating-system objects, so the following inspection methods remain applicable.
+Manual mapping provides a narrow concealment property: the payload and generated hook code are absent from ordinary Windows loader module enumeration, including `K32EnumProcessModules`. Apart from the declared-addon enumeration exceptions below, the platform does not conceal the surrounding memory, execution state or operating-system objects, so the following inspection methods remain applicable.
 
 | Inspection method | Observable platform state |
 | --- | --- |
@@ -109,9 +112,11 @@ Manual mapping provides a narrow concealment property: the payload and generated
 | `NtQueryInformationThread` | Thread information and start addresses associated with runtime activity. |
 | VEH inspection | The resident breakpoint handler and its routing state. |
 | PEB and loader-state inspection | Process and loader bookkeeping beyond the absence of a payload module entry. |
+| `K32EnumProcessModules` | Declared native addon modules are omitted process-wide; every other loaded module remains listed. |
+| ToolHelp process and module snapshots | The resident launcher process and declared addon modules are omitted; other processes and modules remain visible. |
 | IPC and handle inspection | The launcher coordinator, its communication channel, events, threads and handles. |
 
-These are documented limits of the current modding platform, independently of whether a particular QQNT build actually uses each method to detect modifications. The build-specific patches cover the four profiled wrapper routes described above. The capture guard covers its profiled DLVM receipt and execution paths, while telemetry controls address their own reporting routes. Other implementations of these inspection methods remain outside that coverage.
+These are documented limits of the current modding platform, independently of whether a particular QQNT build actually uses each method to detect modifications. The build-specific patches cover the three profiled wrapper routes described above. The capture guard covers its profiled DLVM receipt and execution paths, while telemetry controls address their own reporting routes. Other implementations of these inspection methods remain outside that coverage.
 
 Every QQNT update requires binary re-analysis because a new build can add user-mode anti-cheat or change the activation of an existing inspection path. Preserved binaries and analysis databases support incremental comparison, but relocated hook sites, matching prologues and successful launches establish functional compatibility without resolving those detection questions.
 
@@ -145,13 +150,13 @@ Before plugins initialize, core JavaScript startup verifies the wrapper's on-dis
 
 When those hooks encounter a matching program, they save its raw bytes and JSON metadata, then terminate QQ before the intercepted work can continue. Because the capture hooks and state belong to the process, they survive Node environment cleanup and are reset only by starting a new process.
 
-The launcher responds to capture success (`0xD1500001`), dump failure (`0xD1500002`) or arming failure (`78`) by starting the independent PowerShell reporter after QQ exits. That reporter selects captures by process identity and lifetime, prepares an archive and offers a browser issue for manual submission, treating captured programs as data throughout.
+The launcher responds to capture success (`0xD1500001`), dump failure (`0xD1500002`) or arming failure (`78`) by opening the native report dialog after QQ exits. The reporter selects captures by process identity and lifetime, prepares an archive and offers a browser issue for manual submission, treating captured programs as data throughout.
 
-Read [src/main/capture.js](../src/main/capture.js) for core arming, then [capture.rs](crates/payload/src/capture.rs) and [foreign.rs](crates/payload/src/foreign.rs) for the guard and profiled task access. The post-exit path continues through [monitor.rs](crates/launcher/src/monitor.rs) into [Incident.Common.psm1](../distribution/Incident.Common.psm1), whose source defines capture selection and archive validation.
+Read [src/main/capture.js](../src/main/capture.js) for core arming, then [capture.rs](crates/payload/src/capture.rs) and [foreign.rs](crates/payload/src/foreign.rs) for the guard and profiled task access. The post-exit path continues through [reporter.rs](crates/launcher/src/reporter.rs) and [incident.rs](crates/launcher/src/incident.rs), which define native dialogs, capture selection and archive validation.
 
 ## Compatibility data and build dependencies
 
-[distribution/profile.json](../distribution/profile.json) binds the runtime to a QQNT build by recording file fingerprints, native sites, expected bytes, foreign layouts and the capture-related constants. [platform/build.rs](crates/platform/build.rs) generates Rust definitions and hashes the exact profile bytes, so both native binaries and their package must be rebuilt together when the profile changes.
+[distribution/profile.json](../distribution/profile.json) binds the runtime to a QQNT build by recording file fingerprints, native sites, expected bytes, foreign layouts and the capture-related constants. [platform/build.rs](crates/platform/build.rs) generates Rust definitions and hashes the exact profile bytes, so the native executables, payload and package must be rebuilt together when the profile changes.
 
 NeoHook and iced-x86 are reconstructed from pinned archives and checked-in patches recorded in [patches/dependencies.json](patches/dependencies.json), rather than maintained as complete vendored source trees. [prepare-dependencies.ps1](prepare-dependencies.ps1) verifies those inputs and reconstructs generated sources under ignored `build/dependencies`; dependency changes therefore belong in the checked-in patches rather than the prepared trees. The iced-x86 formatting patch avoids a CRT unwind dependency by retaining formatting within the payload's aborting-panic dependency graph, while [licenses](licenses) preserves third-party notices.
 
@@ -163,9 +168,11 @@ Use stable Rust with the Windows x86-64 MSVC target and Visual Studio C++ build 
 npm run build:native
 ```
 
-The build prepares dependencies before producing `native/build/rust/release/phantomloader.exe` and `phantomloader_payload.dll`; run `./native/prepare-dependencies.ps1` separately before opening Cargo in an IDE or invoking it directly. Offline builds use `./native/build.ps1 -Offline`, with `-ArchiveDirectory` selecting a populated cache; [build.ps1](build.ps1)'s parameters also expose package, feature and output-directory overrides.
+The build prepares dependencies before producing `phantomloader-setup.exe`, `phantomloader-ui.exe`, `phantomloader.exe` and `phantomloader_payload.dll` under `native/build/rust/release`; run `./native/prepare-dependencies.ps1` separately before opening Cargo in an IDE or invoking it directly. Offline builds use `./native/build.ps1 -Offline`, with `-ArchiveDirectory` selecting a populated cache; [build.ps1](build.ps1)'s parameters also expose package, feature and output-directory overrides.
 
-Corresponding source is available through GitHub's **Source code** downloads for the same release tag. Rebuild the workspace and package it with `npm run package` to produce an installable replacement runtime; the release builder accepts `-NativeBuildDirectory` for binaries built into a separate output directory.
+`-Diagnostics` compiles an opt-in local diagnostics collector into the payload, and the matching `distribution/build-release.ps1 -Diagnostics` packages its JavaScript sources. Both scripts reject the switch when `GITHUB_ACTIONS` is `true`, and release bundles are built without the diagnostics collector.
+
+Corresponding source is available through GitHub's **Source code** downloads for the same release tag. Rebuild the workspace and package it with `npm run package` to produce an installable replacement runtime; use `distribution/build-release.ps1 -Diagnostics` when the workspace was built with `-Diagnostics`. The release builder accepts `-NativeBuildDirectory` for binaries built into a separate output directory.
 
 To inspect the compiled profile or validate an installation without launching QQ, invoke the launcher with one of these commands from the repository root:
 
@@ -174,4 +181,4 @@ native/build/rust/release/phantomloader.exe -profile-hash
 native/build/rust/release/phantomloader.exe -exe "C:/Program Files/Tencent/QQNT/QQ.exe" -check
 ```
 
-For normal operation, use the installed launch script or shortcut, which supplies the distribution configuration while the launcher remains alive for hook coordination. Argument handling is defined in [cli.rs](crates/launcher/src/cli.rs), installed configuration is described in [the distribution reference](../docs/distribution.md), and payload diagnostics are written to `%TEMP%/PhantomLoaderQQNT.log`.
+For normal operation, use the installed `PhantomLoader.exe launch` command or shortcut, which supplies the distribution configuration while the launcher remains alive for hook coordination. Argument handling is defined in [cli.rs](crates/launcher/src/cli.rs), installed configuration is described in [the distribution reference](../docs/distribution.md), and payload diagnostics are written to `%TEMP%/PhantomLoaderQQNT.log`.

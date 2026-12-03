@@ -6,13 +6,17 @@
 param(
     [string]$LoaderRoot,
     [string]$NativeBuildDirectory,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$Diagnostics
 )
 foreach ($module in @('Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Utility')) {
     Import-Module (Join-Path $PSHOME ('Modules/' + $module + '/' + $module + '.psd1'))
 }
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -eq 'true' -and $Diagnostics) {
+    throw 'The diagnostics collector is a local debug feature and must not be packaged in CI.'
+}
 if (-not $LoaderRoot) { $LoaderRoot = Join-Path $PSScriptRoot '..' }
 if (-not $NativeBuildDirectory) { $NativeBuildDirectory = Join-Path $LoaderRoot 'native\build\rust\release' }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot '..\dist' }
@@ -90,6 +94,10 @@ try {
     }
     $injector = Join-Path $NativeBuildDirectory 'phantomloader.exe'
     $payload = Join-Path $NativeBuildDirectory 'phantomloader_payload.dll'
+    $setup = Join-Path $NativeBuildDirectory 'phantomloader-setup.exe'
+    Assert-PlainTree $setup
+    $ui = Join-Path $NativeBuildDirectory 'phantomloader-ui.exe'
+    Assert-PlainTree $ui
     Assert-PlainTree $injector
     Assert-PlainTree $payload
     $profileHash = (Get-FileHash -LiteralPath $profilePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -98,12 +106,19 @@ try {
         throw 'The native launcher does not contain this exact profile digest. Reconfigure and rebuild it.'
     }
     $injectorWide = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($injector))
-    foreach ($required in @('-reporter', '-capture-directory', '-ProcessStartedFiletime', '-ProcessExitedFiletime')) {
+    foreach ($required in @('-capture-directory', 'PhantomLoaderQQNT incident')) {
         if (-not $injectorWide.Contains($required) -and -not $injectorText.Contains($required)) { throw 'The native launcher does not support the required incident monitor contract. Rebuild it.' }
     }
     $payloadText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($payload))
-    foreach ($required in @($profileHash, 'armDlVmCapture', 'dlVmCaptureStatus', 'targetProfileSha256', 'platformVersion')) {
-        if (-not $payloadText.Contains($required)) {
+    $required = @($profileHash, 'armDlVmCapture', 'dlVmCaptureStatus', 'registerNativeAddon', 'armNativeAddonFilter', 'nativeAddonFilterStatus', 'targetProfileSha256', 'platformVersion')
+    if ($Diagnostics) { $required += @('armDiagnostics', 'diagnosticsStatus', 'diagnosticsEvent', 'diagnosticsBlob') }
+    else {
+        foreach ($forbidden in @('armDiagnostics', 'diagnosticsStatus', 'diagnosticsEvent', 'diagnosticsBlob')) {
+            if ($payloadText.Contains($forbidden)) { throw 'The native payload contains the opt-in diagnostics collector; package it with -Diagnostics or rebuild without it.' }
+        }
+    }
+    foreach ($requiredName in $required) {
+        if (-not $payloadText.Contains($requiredName)) {
             throw 'The native payload does not match the required platform/capture contract. Reconfigure and rebuild it.'
         }
     }
@@ -131,10 +146,10 @@ try {
     }
     [IO.Directory]::CreateDirectory($stage) | Out-Null
     $created = $true
-    $entryFiles = @('Install.ps1', 'Uninstall.ps1',
-        'Launch.ps1', 'Installer.Common.psm1', 'Incident.Common.psm1', 'Report-Capture.ps1', 'README.md', 'profile.json',
-        'Install.cmd', 'Uninstall.cmd', 'Launch.cmd')
+    $entryFiles = @('README.md', 'profile.json')
     foreach ($name in $entryFiles) { Copy-Input (Join-Path $LoaderRoot ('distribution/' + $name)) $name }
+    Copy-Input $setup 'PhantomLoader.exe'
+    Copy-Input $ui 'PhantomLoaderUI.exe'
     Copy-Input $injector 'payload\phantomloader.exe'
     Copy-Input $payload 'payload\phantomloader_payload.dll'
     Copy-Input (Join-Path $LoaderRoot 'package.json') 'loader\package.json'
@@ -145,6 +160,7 @@ try {
         'src/preload.js',
         'src/renderer.js',
         'src/common/static/config.json',
+        'src/common/static/features.js',
         'src/common/static/liteloader.json',
         'src/common/static/default.png',
         'src/common/static/default.svg',
@@ -186,7 +202,14 @@ try {
         'src/renderer/triggers/selector/title.js',
         'src/renderer/triggers/selector/update.js'
     )
+    if ($Diagnostics) { $runtimeFiles += @('src/main/diagnostics.js', 'src/preload/diagnostics.js') }
     foreach ($relative in $runtimeFiles) { Copy-Input (Join-Path $LoaderRoot $relative) ('loader/' + $relative) }
+    $featureFlag = Join-Path $stage 'loader/src/common/static/features.js'
+    $featureValue = if ($Diagnostics) { 'true' } else { 'false' }
+    $featureText = "// SPDX-FileCopyrightText: 2026 movblock" + [Environment]::NewLine +
+        "// SPDX-License-Identifier: LGPL-3.0-or-later" + [Environment]::NewLine + [Environment]::NewLine +
+        "exports.diagnostics = $featureValue;" + [Environment]::NewLine
+    Write-Utf8 $featureFlag $featureText
     Copy-Input (Join-Path $LoaderRoot 'LICENSES/CC-BY-4.0.txt') 'licenses/CC-BY-4.0.txt'
     Copy-Input (Join-Path $LoaderRoot 'LICENSES/GPL-3.0-only.txt') 'licenses/GPL-3.0.txt'
     Copy-Input (Join-Path $LoaderRoot 'LICENSES/LGPL-3.0-or-later.txt') 'licenses/LGPL-3.0.txt'
@@ -219,9 +242,8 @@ try {
     }
     Write-Utf8 (Join-Path $stage 'bundle.json') (($manifest | ConvertTo-Json -Depth 20) + "`n")
 
-    $installer = Import-Module (Join-Path $stage 'Installer.Common.psm1') -Force -PassThru
-    try { & $installer { param($Root) [void](Get-PlatformBundle $Root) } $stage }
-    finally { Remove-Module $installer -Force }
+    $verification = & (Join-Path $stage 'PhantomLoader.exe') verify-bundle --bundle-directory $stage
+    if ($LASTEXITCODE -ne 0) { throw "Native bundle verification failed: $verification" }
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem

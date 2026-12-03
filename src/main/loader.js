@@ -5,6 +5,7 @@
 const { PhantomLoader } = require("./api.js");
 const path = require("path");
 const store = require("./store.js");
+const { isWithinOrEqual } = require("./plugin-manifest.js");
 const config = PhantomLoader.api.config.get("PhantomLoader", require("../common/static/config.json"));
 
 function topologicalSort(plugins) {
@@ -43,6 +44,25 @@ function getPluginInstance(plugin) {
     };
 }
 
+function registerNativeAddons(plugins) {
+    const native = PhantomLoader.api?.native;
+    if (!native || typeof native.registerNativeAddon !== "function") return;
+    for (const plugin of Object.values(plugins)) {
+        if (plugin.disabled || plugin.incompatible) continue;
+        for (const entry of plugin.manifest.native_addons ?? []) {
+            try {
+                const resolved = path.resolve(plugin.path.plugin, entry);
+                if (!isWithinOrEqual(plugin.path.plugin, resolved)) {
+                    throw new Error("native addon path escapes the plugin directory");
+                }
+                native.registerNativeAddon(resolved);
+            } catch (error) {
+                console.warn(`[Plugins] [${plugin.manifest.slug}] native addon declaration failed`, error);
+            }
+        }
+    }
+}
+
 exports.loadAllPlugins = (activated = new Map()) => {
     if (config.enable_plugins) {
         const plugins = Object.create(null);
@@ -52,5 +72,6 @@ exports.loadAllPlugins = (activated = new Map()) => {
             plugins[slug] = getPluginInstance(plugin);
         }
         PhantomLoader.plugins = topologicalSort(plugins);
+        registerNativeAddons(PhantomLoader.plugins);
     }
 }

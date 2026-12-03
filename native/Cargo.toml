@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
 [workspace]
-members = ["crates/platform", "crates/launcher", "crates/payload", "crates/neohook-embed"]
+members = ["crates/platform", "crates/launcher", "crates/payload", "crates/neohook-embed", "crates/setup"]
 exclude = ["build/dependencies/neohook", "build/dependencies/iced-x86", "tests/rust-host", "tests/rust-fixtures"]
 resolver = "2"
 

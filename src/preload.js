@@ -4,6 +4,14 @@
 
 const { contextBridge } = require("electron");
 const { Runtime } = require("./preload/runtime.js");
+const features = require("./common/static/features.js");
+
+if (features.diagnostics) {
+    try { require("./preload/diagnostics.js").install(); }
+    catch (error) {
+        if (error.code !== "MODULE_NOT_FOUND") console.log("[Preload] diagnostics hooks: ", error);
+    }
+}
 
 for (const plugin of Object.values(PhantomLoader.plugins)) {
     if (plugin.disabled || plugin.incompatible || !plugin.path.injects.preload) continue;

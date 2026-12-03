@@ -38,6 +38,19 @@ LiteLoader plugins receive paths, the plugin registry, LiteLoader and QQ package
 
 Here, PhantomLoader names the object passed to an opted-in plugin's initializer. Its main-process native binding is `phantomloader_native`, with `liteloader_native` retained as an alias, while preload and renderer initializers receive serializable metadata together with configuration, plugin-management and shell-bridge operations.
 
+## Declared native addons
+
+Manifest v4 may carry `native_addons`, an array of relative path prefixes inside the plugin directory. The loader validates and registers them with the native payload before the plugin's main `onLoad`, while core startup installs the process-wide filters. Modules whose full path starts with a declared prefix are omitted from in-process `K32EnumProcessModules` results and from ToolHelp module snapshots, the wrapper's module-trust predicate skips them, and the resident launcher process is omitted from ToolHelp process snapshots. The addon still loads normally through Node and its behavior is unchanged.
+
+Declarations are a visibility control, not a security boundary. Undeclared native addons load normally and remain visible, absolute or escaping paths are rejected, and the filters do not cover Crashpad minidumps or server-supplied DLVM programs. Core startup arms the filters whether or not a plugin declares an addon.
+
+```json
+{
+    "api": "PhantomLoader",
+    "native_addons": ["node_modules/example-addon"]
+}
+```
+
 `PHANTOMLOADERQQNT_PROFILE` takes precedence over `LITELOADERQQNT_PROFILE`; both variables select a profile containing plugin and data directories. Core configuration uses `data/LiteLoader/config.json` for either reserved loader slug, and plugin registration, dependency resolution, existing lifecycle exports and manifest v4 retain their established contracts.
 
 The `local://` resource scheme and legacy settings CSS classes remain available, while settings navigation and content carry the `phantomloader` class. The preload bridge uses the respective `PhantomLoader.PhantomLoader.PhantomLoader` and `LiteLoader.LiteLoader.LiteLoader` channels.

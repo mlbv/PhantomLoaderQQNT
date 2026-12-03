@@ -168,6 +168,9 @@ The getter `PhantomLoader.api.native` lazily obtains `process._linkedBinding("ph
 | Member | Contract |
 | --- | --- |
 | `apiVersion` | Native API contract version, currently `1`. |
+| `registerNativeAddon(path)` | Registers an absolute path prefix owned by the calling plugin; modules beneath it are omitted by the native addon filters. Returns the current prefix count. |
+| `armNativeAddonFilter()` | Installs the process-wide enumeration, ToolHelp and wrapper module-trust filters, adding a wrapper-load observer when the wrapper is not yet loaded. Core startup calls this; a setup failure throws. |
+| `nativeAddonFilterStatus()` | Returns a bitmask: `1` when the wrapper module-trust filter is installed, `2` when the enumeration filter is installed, and `0` when neither is. |
 | `platformVersion` | Platform release version. |
 | `targetProfileSha256` | SHA-256 of the exact compatibility profile compiled into the payload. |
 | `pointerSize` | Native pointer size in bytes, currently `8`. |
@@ -182,7 +185,7 @@ const address = native.getExport("kernel32.dll", "GetTickCount64");
 const ticks = native.call(address, []);
 ```
 
-All addresses and referenced memory must remain valid for the declared signature, while hook operations report Win32 failures as JavaScript errors carrying `WIN32_<number>` codes. The compatibility profile is distributed as `loader/distribution/profile.json`, and its exact bytes must agree with the profile compiled into both the launcher and native payload.
+All addresses and referenced memory must remain valid for the declared signature, while hook operations report Win32 failures as JavaScript errors carrying `WIN32_<number>` codes. The compatibility profile is distributed as `loader/distribution/profile.json`, and its exact bytes must agree with the profile compiled into the setup executable, the launcher and the native payload.
 
 ## DLVM capture
 
@@ -197,4 +200,4 @@ The `native.armDlVmCapture(outputDirectory)` operation performs one-shot arming 
 | `2` | Wrapper verified and capture hooks armed. |
 | `3` | Capture setup failed. |
 
-The guard records status in `guard-status.json` and saves matching programs as raw bytes with JSON metadata before terminating QQ and allowing post-exit reporting to begin. Exit codes distinguish capture success (`0xD1500001`), dump failure (`0xD1500002`) and arming failure (`78`), which the launcher handles by opening the independent report UI. The guard ends with the process rather than environment cleanup; [the architecture guide](../native/README.md#dlvm-capture-and-reporting) explains how capture hooks and post-exit reporting fit together.
+The guard records status in `guard-status.json` and saves matching programs as raw bytes with JSON metadata before terminating QQ and allowing post-exit reporting to begin. Exit codes distinguish capture success (`0xD1500001`), dump failure (`0xD1500002`) and arming failure (`78`), which the launcher reports in a native dialog after QQ exits. The guard ends with the process rather than environment cleanup; [the architecture guide](../native/README.md#dlvm-capture-and-reporting) explains how capture hooks and post-exit reporting fit together.

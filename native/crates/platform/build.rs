@@ -179,6 +179,12 @@ fn main() {
         ("APPEND_TASK", "appendTask"),
         ("GROW_TASKS", "growTasks"),
         ("EXECUTE_PROGRAM", "executeProgram"),
+        ("CONFIG_GETTER", "configGetter"),
+        ("CONFIG_APPLY", "configApply"),
+        ("TASK_EXECUTE", "taskExecute"),
+        ("STORE_WRITE", "storeWrite"),
+        ("SECURITY_SEND", "securitySend"),
+        ("NATIVE_ADDON_FILTER", "nativeAddonFilter"),
     ] {
         hook(&mut output, name, &wrapper["hooks"][key]);
     }

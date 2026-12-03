@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 movblock
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
+#[cfg(feature = "diagnostics-collection")]
+use core::fmt::Write;
 use core::{
     ffi::{CStr, c_char, c_void},
     ptr,
@@ -18,6 +20,10 @@ use windows_sys::Win32::{
     },
 };
 
+#[cfg(feature = "diagnostics-collection")]
+use crate::diagnostics;
+#[cfg(feature = "diagnostics-collection")]
+use crate::formatting::Text;
 use crate::{formatting::log, native, runtime};
 
 #[repr(C)]
@@ -97,6 +103,22 @@ unsafe fn module_loaded(module: HMODULE) {
             .rposition(|&c| c == b'\\' as u16 || c == b'/' as u16)
             .map_or(0, |index| index + 1);
         let name = &path[start..];
+        #[cfg(feature = "diagnostics-collection")]
+        if diagnostics::armed() && diagnostics::note_module(module as usize) {
+            let mut line = Text::<{ diagnostics::LINE_BYTES }>::new();
+            let _ = diagnostics::begin(&mut line, "module");
+            let _ = write!(line, ",\"path\":");
+            let _ = diagnostics::json_wide(&mut line, path);
+            let size = runtime::image_headers(module.cast::<u8>())
+                .OptionalHeader
+                .SizeOfImage;
+            let _ = write!(
+                line,
+                ",\"base\":\"0x{:x}\",\"size\":{size}}}",
+                module as usize
+            );
+            diagnostics::event(line.as_bytes());
+        }
         if name.len() == b"QQNT.dll".len()
             && name
                 .iter()

@@ -17,11 +17,11 @@
 从 [Releases](https://github.com/mlbv/PhantomLoaderQQNT/releases) 下载完整的 Windows x64 离线发行包，按[发行包校验说明](docs/releases.md)核对签名、SHA-256 和构建来源，再解压到 QQ 安装目录和插件数据目录之外的新目录。
 
 1. 关闭 QQ。
-2. 在解压目录中运行 `.\Install.ps1 -CheckOnly`，确认本机的 QQ 安装符合该发行包的兼容性要求。
-3. 运行 `Install.cmd`，或在 PowerShell 中执行 `.\Install.ps1`。写入 Program Files 下的 QQ 安装通常需要管理员权限。
+2. 在解压目录中运行 `.\PhantomLoader.exe install --check-only`，确认本机的 QQ 安装符合该发行包的兼容性要求。
+3. 右键 `PhantomLoader.exe`选择以管理员权限运行，或运行 `.\PhantomLoader.exe install --elevate`。注: 若 QQNT 本身不在需要管理员权限写入的文件夹内则无需提权。
 4. 使用桌面上的 **QQNT (PhantomLoader)** 快捷方式启动。
 
-当前源码中的兼容性配置面向 QQNT 9.9.38-54985，并使用腾讯 QQNT 9.9.37-54395 完整安装版的根启动程序。QQ 热更新可能保留旧版启动程序和基础版本，因此即使显示相同的 QQ 版本，不同安装也可能得到不同的校验结果。自定义路径、兼容性要求和卸载步骤见 [Windows distribution](docs/distribution.md)。
+当前源码中的兼容性配置面向 QQNT 9.9.38-54985。QQ 热更新可能保留旧版启动程序和基础版本，因此即使显示相同的 QQ 版本，不同安装也可能得到不同的校验结果。自定义路径、兼容性要求和卸载步骤见 [Windows distribution](docs/distribution.md)。
 
 ## 插件与兼容性
 

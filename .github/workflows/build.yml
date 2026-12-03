@@ -61,8 +61,12 @@ jobs:
         run: ./native/build.ps1
       - name: Check maintained Rust formatting
         run: |
-          cargo fmt --manifest-path native/Cargo.toml -p phantomloader -p phantomloader-payload -p phantomloader-platform -p neohook-embed -- --check
+          cargo fmt --manifest-path native/Cargo.toml -p phantomloader -p phantomloader-payload -p phantomloader-platform -p neohook-embed -p phantomloader-setup -- --check
           if ($LASTEXITCODE) { throw 'Rust formatting check failed.' }
+      - name: Test native setup and incident handling
+        run: |
+          cargo test --manifest-path native/Cargo.toml -p phantomloader-setup -p phantomloader --locked
+          if ($LASTEXITCODE) { throw 'Native setup tests failed.' }
       - name: Validate production native images
         run: |
           node distribution/check-native.mjs native/build/rust/release

@@ -73,4 +73,4 @@ A handler cannot dispatch another matched operation into its own active directio
 
 The registry skips a registration removed before an operation starts, while JavaScript already executing inside a handler continues to completion. Destroying web contents removes its bound registrations and cancels pending forwarding for that web contents, although an active handler may finish before the destroyed target is released.
 
-Native addons retain Node's ordinary addon loading path, and the interception registry neither loads nor manages those modules.
+Native addons retain Node's ordinary addon loading path, and the interception registry neither loads nor manages those modules; declare them as described under [declared native addons](compatibility.md#declared-native-addons).

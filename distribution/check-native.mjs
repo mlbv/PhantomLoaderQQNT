@@ -263,6 +263,8 @@ function main() {
     requireCondition(args.length === 1 && !args[0].startsWith("-"),
         "Usage: node distribution/check-native.mjs <native-release-directory>");
     const directory = path.resolve(args[0]);
+    checkNative(directory, "phantomloader-setup.exe", false);
+    checkNative(directory, "phantomloader-ui.exe", false);
     checkNative(directory, "phantomloader.exe", false);
     checkNative(directory, "phantomloader_payload.dll", true);
 }

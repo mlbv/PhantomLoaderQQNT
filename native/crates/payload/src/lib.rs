@@ -8,6 +8,8 @@ extern crate alloc;
 mod capture;
 mod coordinator;
 mod crash_upload;
+#[cfg(feature = "diagnostics-collection")]
+mod diagnostics;
 mod dispatch;
 mod foreign;
 mod formatting;
@@ -16,9 +18,11 @@ mod loader;
 mod managed;
 mod napi;
 mod native;
+mod native_addons;
 mod protection;
 mod reentry;
 pub(crate) mod runtime;
+mod toolhelp;
 
 use core::{ffi::c_void, panic::PanicInfo};
 use platform::context::{BootstrapContext, PAYLOAD_ABI_VERSION, PAYLOAD_MAGIC};

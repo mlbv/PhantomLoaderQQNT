@@ -4,13 +4,14 @@
 pub mod cli;
 pub mod coordinator;
 pub mod image;
-pub mod monitor;
+pub mod incident;
 pub mod process;
+pub mod reporter;
 pub mod target;
 
 use cli::Command;
-use monitor::Reporter;
 use process::SuspendedProcess;
+use reporter::Reporter;
 use std::{ffi::OsString, path::PathBuf};
 use target::{TargetProfile, ValidatedTarget};
 
@@ -34,9 +35,9 @@ fn run_command(command: Command, fixture: bool) -> Result<u32> {
         Command::Launch(options) => options,
     };
     let reporter = options
-        .reporter
+        .capture_directory
         .as_ref()
-        .map(|(script, directory)| Reporter::configure(script, directory))
+        .map(|directory| Reporter::configure(directory))
         .transpose()?;
     let executable = match options.executable {
         Some(path) if !path.as_os_str().is_empty() => path,
@@ -92,9 +93,7 @@ fn run_command(command: Command, fixture: bool) -> Result<u32> {
         target.release_startup_locks();
     }
     println!("PhantomLoaderQQNT initialized in pid {}", process.id);
-    let result = if let Some(reporter) = reporter {
-        reporter.monitor(&process)
-    } else if options.wait {
+    let result = if options.wait {
         match process.wait(30000).and_then(|()| process.exit_code()) {
             Ok(code) => Ok(code),
             Err(_) => {
@@ -104,10 +103,15 @@ fn run_command(command: Command, fixture: bool) -> Result<u32> {
             }
         }
     } else {
-        process.wait_for_exit().map(|_| 0)
+        process
+            .wait_for_exit()
+            .map(|code| if reporter.is_some() { code } else { 0 })
     };
     if result.is_ok() {
         coordinator.finish()?;
+    }
+    if let (Some(reporter), Ok(code)) = (reporter, &result) {
+        reporter.report(&process, *code);
     }
     result
 }

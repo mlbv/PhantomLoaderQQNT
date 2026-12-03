@@ -15,6 +15,7 @@ PhantomLoader.plugins = Object.create(null);
 PhantomLoader.path = Object.create(null);
 PhantomLoader.path.root = path.dirname(path.dirname(__dirname));
 PhantomLoader.path.profile = path.resolve(
+    globalThis.__phantomloader_profile ??
     process.env.PHANTOMLOADERQQNT_PROFILE ?? process.env.LITELOADERQQNT_PROFILE ??
     (globalThis.qwqnt ? path.join(globalThis.qwqnt.framework.paths.data, "LiteLoader") : PhantomLoader.path.root)
 );

@@ -87,6 +87,11 @@ fn api() -> &'static Api {
     unsafe { &*API.load(Ordering::Acquire) }
 }
 
+pub(crate) unsafe fn is_current_process(process: HANDLE) -> bool {
+    process == -1isize as HANDLE
+        || unsafe { (api().compare_object_handles)(process, -1isize as HANDLE) != 0 }
+}
+
 pub(crate) fn attachment_target(canonical: *const u8) -> *const u8 {
     let api = API.load(Ordering::Acquire);
     if api.is_null() {
@@ -199,9 +204,7 @@ unsafe fn readable(base: *const u8, image_size: usize, offset: usize, length: us
 unsafe fn observe(process: HANDLE, output: *mut *mut c_void, view_size: *mut usize) {
     unsafe {
         let functions = api();
-        if process != -1isize as HANDLE
-            && (functions.compare_object_handles)(process, -1isize as HANDLE) == 0
-        {
+        if !is_current_process(process) {
             return;
         }
         let base = (*output).cast::<u8>();

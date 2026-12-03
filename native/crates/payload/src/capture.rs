@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 movblock
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
+#[cfg(feature = "diagnostics-collection")]
+use crate::diagnostics;
 use crate::{
     foreign,
     formatting::Text,
@@ -208,6 +210,18 @@ unsafe fn capture(kind: u32, program: *const c_void, bytes: usize, stage: &str) 
             json.as_bytes().len(),
             CREATE_NEW,
         );
+        #[cfg(feature = "diagnostics-collection")]
+        if diagnostics::armed() {
+            let mut line = Text::<{ diagnostics::LINE_BYTES }>::new();
+            let _ = diagnostics::begin(&mut line, "dlvm");
+            let _ = write!(
+                line,
+                ",\"kind\":{kind},\"bytes\":{bytes},\"stage\":\"{stage}\",\"file\":"
+            );
+            let _ = diagnostics::json_bytes(&mut line, filename.as_str().as_bytes());
+            let _ = write!(&mut line, "}}");
+            diagnostics::event(line.as_bytes());
+        }
         exit(if error != 0 || metadata_error != 0 {
             DUMP_FAILED
         } else {
@@ -335,6 +349,9 @@ unsafe extern "system" fn load(
             if protect_wrapper(*module) != 0 {
                 exit(ARM_FAILED);
             }
+            #[cfg(feature = "diagnostics-collection")]
+            let _ = crate::diagnostics::attach_wrapper_hooks();
+            let _ = crate::native_addons::install();
         }
         (api.set_last_error)(last_error);
         result
@@ -416,6 +433,11 @@ pub unsafe fn arm(directory: &[u16]) -> u32 {
             let module = (api.get_module_handle_w)(windows_sys::w!("wrapper.node"));
             if !module.is_null() {
                 error = protect_wrapper(module);
+                if error == 0 {
+                    #[cfg(feature = "diagnostics-collection")]
+                    let _ = crate::diagnostics::attach_wrapper_hooks();
+                    let _ = crate::native_addons::install();
+                }
             }
         }
         if error != 0 {

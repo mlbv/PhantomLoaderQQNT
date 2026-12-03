@@ -76,7 +76,12 @@ impl Property {
 
 macro_rules! api_table {
     ($( $field:ident : $name:literal => $signature:ty; )+) => {
-        pub struct Api { $(pub $field: $signature,)+ }
+        pub struct Api {
+            $(
+                #[allow(dead_code)]
+                pub $field: $signature,
+            )+
+        }
 
         impl Api {
             pub unsafe fn resolve(module: HMODULE) -> Option<Self> {
@@ -101,6 +106,7 @@ api_table! {
     get_value_bigint_uint64: c"napi_get_value_bigint_uint64" => unsafe extern "C" fn(Env, Value, *mut u64, *mut bool) -> Status;
     get_value_string_utf16: c"napi_get_value_string_utf16" => unsafe extern "C" fn(Env, Value, *mut u16, usize, *mut usize) -> Status;
     get_value_string_utf8: c"napi_get_value_string_utf8" => unsafe extern "C" fn(Env, Value, *mut c_char, usize, *mut usize) -> Status;
+    get_buffer_info: c"napi_get_buffer_info" => unsafe extern "C" fn(Env, Value, *mut *mut c_void, *mut usize) -> Status;
     set_named_property: c"napi_set_named_property" => unsafe extern "C" fn(Env, Value, *const c_char, Value) -> Status;
     create_function: c"napi_create_function" => unsafe extern "C" fn(Env, *const c_char, usize, Callback, *mut c_void, *mut Value) -> Status;
     get_cb_info: c"napi_get_cb_info" => unsafe extern "C" fn(Env, CallbackInfo, *mut usize, *mut Value, *mut Value, *mut *mut c_void) -> Status;

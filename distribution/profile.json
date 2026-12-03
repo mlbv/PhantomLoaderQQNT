@@ -33,6 +33,30 @@
         "executeProgram": {
           "rva": "0x01d5b560",
           "prologue": "56 57 48 83 ec 28 48 89 d6 48 89 cf e8 af ed ff ff 48 89 f9 48 89 f2 48"
+        },
+        "configGetter": {
+          "rva": "0x01d46840",
+          "prologue": "56 57 55 53 48 83 ec 28 89 d5 48 89 cb 48 8d 71 30 48 89 f1 e8 b7 22 a6 fe"
+        },
+        "configApply": {
+          "rva": "0x01d46270",
+          "prologue": "55 41 57 41 56 41 55 41 54 56 57 53 48 81 ec d8 00 00 00 48 8d ac 24 80 00 00 00 0f 29 75 40 48"
+        },
+        "taskExecute": {
+          "rva": "0x01d91870",
+          "prologue": "55 56 57 48 83 ec 60 48 8d 6c 24 60 48 c7 45 f8 fe ff ff ff"
+        },
+        "storeWrite": {
+          "rva": "0x0376be50",
+          "prologue": "55 41 56 56 57 53 48 81 ec 50 01 00 00 48 8d ac 24 80 00 00 00"
+        },
+        "securitySend": {
+          "rva": "0x07789be",
+          "prologue": "55 41 57 41 56 56 57 53 48 81 ec 58 01 00 00 48 8d ac 24 80 00 00 00"
+        },
+        "nativeAddonFilter": {
+          "rva": "0x02fe47d0",
+          "prologue": "41 57 41 56 56 57 53 48 83 ec 20 49 89 d7 31 ff 45 31 c0 e8 d8 fa ff ff 85 c0 0f 84 6c 01 00 00"
         }
       },
       "inspectionPatches": [
@@ -43,34 +67,16 @@
           "replacement": "e9 cd 38 00 00 90"
         },
         {
-          "name": "codeIntegrityCollection",
-          "rva": "0x02fd5279",
-          "expected": "0f 85 b3 09 00 00",
-          "replacement": "90 e9 b3 09 00 00"
-        },
-        {
           "name": "handleInspection",
           "rva": "0x037b8f70",
           "expected": "48 8d 0d d9 2a 3b 01 ff 15 23 d7 3b 01",
           "replacement": "66 41 c7 06 00 00 e9 8f 0a 00 00 90 90"
         },
         {
-          "name": "environmentCollection",
-          "rva": "0x037c2185",
-          "expected": "0f 84 58 02 00 00",
-          "replacement": "e9 59 02 00 00 90"
-        },
-        {
           "name": "processRegionCollection",
           "rva": "0x037c376b",
           "expected": "0f 85 62 01 00 00",
           "replacement": "e9 63 01 00 00 90"
-        },
-        {
-          "name": "parentProcessCollection",
-          "rva": "0x037e8bed",
-          "expected": "78 08",
-          "replacement": "eb 08"
         }
       ],
       "taskLayout": {

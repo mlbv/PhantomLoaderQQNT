@@ -8,11 +8,17 @@ const { installHook } = require("./main/hook.js");
 const { loadAllPlugins } = require("./main/loader.js");
 const { Runtime } = require("./main/runtime.js");
 const { armCapture } = require("./main/capture.js");
+const features = require("./common/static/features.js");
 
 installHook();
 
 const config = PhantomLoader.api.config.get("PhantomLoader", require("./common/static/config.json"));
 if (config.enable_dlvm_capture !== false) armCapture();
+PhantomLoader.api.native.armNativeAddonFilter();
+if (features.diagnostics && typeof PhantomLoader.api.native?.armDiagnostics === "function") {
+    try { require("./main/diagnostics.js").armDiagnostics(); }
+    catch (error) { console.error("[Main] diagnostics collector failed to load; continuing without it.", error); }
+}
 for (const slug in config.deleting_plugins) store.deletePlugin(slug, [true, true], true);
 for (const slug in config.installing_plugins) store.installPlugin(slug);
 loadAllPlugins(store.applyPendingPlugins());

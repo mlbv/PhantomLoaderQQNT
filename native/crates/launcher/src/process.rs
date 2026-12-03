@@ -25,12 +25,16 @@ use windows_sys::Win32::{
         },
         Threading::{
             CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
-            CreateRemoteThread, GetExitCodeProcess, GetExitCodeThread, GetProcessTimes, INFINITE,
-            OpenProcess, PROCESS_CREATE_THREAD, PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION,
-            PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE, ResumeThread, STARTUPINFOW,
-            TerminateProcess, WaitForSingleObject,
+            CreateRemoteThread, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+            GetExitCodeProcess, GetExitCodeThread, GetProcessTimes, INFINITE,
+            InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
+            PROCESS_CREATE_PROCESS, PROCESS_CREATE_THREAD, PROCESS_INFORMATION,
+            PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
+            ResumeThread, STARTUPINFOEXW, STARTUPINFOW, TerminateProcess,
+            UpdateProcThreadAttribute, WaitForSingleObject,
         },
     },
+    UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId},
 };
 
 use crate::{Result, cli::command_line, image::Payload, target::read_payload};
@@ -84,20 +88,78 @@ pub fn full_path(path: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(OsString::from_wide(&buffer[..length])))
 }
 
+fn shell_process() -> Result<Handle> {
+    let window = unsafe { GetShellWindow() };
+    if window.is_null() {
+        return Err("GetShellWindow did not return the desktop shell".into());
+    }
+    let mut process_id = 0;
+    unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+    if process_id == 0 {
+        return Err(windows_error("GetWindowThreadProcessId(shell)"));
+    }
+    let handle = unsafe { OpenProcess(PROCESS_CREATE_PROCESS, 0, process_id) };
+    if handle.is_null() {
+        return Err(windows_error("OpenProcess(shell)"));
+    }
+    Ok(unsafe { Handle::from_raw(handle) })
+}
+
 fn create_process(
     executable: &Path,
     arguments: &[OsString],
     directory: &Path,
     flags: u32,
     environment: Option<&[u16]>,
+    parent: Option<HANDLE>,
 ) -> Result<PROCESS_INFORMATION> {
     let application = wide(executable.as_os_str())?;
     let mut command = wide(&command_line(executable.as_os_str(), arguments))?;
     let directory = wide(directory.as_os_str())?;
-    let mut startup: STARTUPINFOW = unsafe { zeroed() };
-    startup.cb = size_of::<STARTUPINFOW>() as u32;
+    let mut plain: STARTUPINFOW = unsafe { zeroed() };
+    let mut extended: STARTUPINFOEXW = unsafe { zeroed() };
+    let mut attributes: Option<Vec<usize>> = None;
+    let (startup, extra_flags) = if let Some(parent) = parent.as_ref() {
+        extended.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+        let mut size = 0usize;
+        unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut size) };
+        if size == 0 {
+            return Err(windows_error("InitializeProcThreadAttributeList"));
+        }
+        let words = (size + size_of::<usize>() - 1) / size_of::<usize>();
+        let mut list = vec![0usize; words];
+        let list_pointer = list.as_mut_ptr().cast::<c_void>();
+        if unsafe { InitializeProcThreadAttributeList(list_pointer, 1, 0, &mut size) } == 0 {
+            return Err(windows_error("InitializeProcThreadAttributeList"));
+        }
+        if unsafe {
+            UpdateProcThreadAttribute(
+                list_pointer,
+                0,
+                PROC_THREAD_ATTRIBUTE_PARENT_PROCESS as usize,
+                (parent as *const HANDLE).cast(),
+                size_of::<HANDLE>(),
+                null_mut(),
+                null_mut(),
+            )
+        } == 0
+        {
+            unsafe { DeleteProcThreadAttributeList(list_pointer) };
+            return Err(windows_error("UpdateProcThreadAttribute(parent)"));
+        }
+        extended.lpAttributeList = list_pointer;
+        attributes = Some(list);
+        (
+            &extended.StartupInfo as *const STARTUPINFOW,
+            // The creator's console cannot be inherited through the desktop shell parent.
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
+        )
+    } else {
+        plain.cb = size_of::<STARTUPINFOW>() as u32;
+        (&plain as *const STARTUPINFOW, 0)
+    };
     let mut process: PROCESS_INFORMATION = unsafe { zeroed() };
-    if unsafe {
+    let created = unsafe {
         CreateProcessW(
             application.as_ptr(),
             command.as_mut_ptr(),
@@ -105,6 +167,7 @@ fn create_process(
             null(),
             0,
             flags
+                | extra_flags
                 | if environment.is_some() {
                     CREATE_UNICODE_ENVIRONMENT
                 } else {
@@ -112,11 +175,14 @@ fn create_process(
                 },
             environment.map_or(null(), |block| block.as_ptr().cast()),
             directory.as_ptr(),
-            &startup,
+            startup,
             &mut process,
         )
-    } == 0
-    {
+    };
+    if let Some(mut list) = attributes {
+        unsafe { DeleteProcThreadAttributeList(list.as_mut_ptr().cast::<c_void>()) };
+    }
+    if created == 0 {
         return Err(windows_error("CreateProcessW"));
     }
     Ok(process)
@@ -191,7 +257,14 @@ fn coordinator_environment(pipe: &OsStr) -> Result<Vec<u16>> {
 }
 
 pub fn start_detached(executable: &Path, arguments: &[OsString], directory: &Path) -> Result<()> {
-    let process = create_process(executable, arguments, directory, CREATE_NO_WINDOW, None)?;
+    let process = create_process(
+        executable,
+        arguments,
+        directory,
+        CREATE_NO_WINDOW,
+        None,
+        None,
+    )?;
     unsafe {
         drop(Handle::from_raw(process.hThread));
         drop(Handle::from_raw(process.hProcess));
@@ -208,7 +281,7 @@ pub struct SuspendedProcess {
 
 impl SuspendedProcess {
     pub fn launch(executable: &Path, arguments: &[OsString]) -> Result<Self> {
-        Self::launch_with_environment(executable, arguments, None)
+        Self::launch_with_environment(executable, arguments, None, None)
     }
 
     pub fn launch_coordinated(
@@ -217,13 +290,15 @@ impl SuspendedProcess {
         pipe: &OsStr,
     ) -> Result<Self> {
         let environment = coordinator_environment(pipe)?;
-        Self::launch_with_environment(executable, arguments, Some(&environment))
+        let shell = shell_process()?;
+        Self::launch_with_environment(executable, arguments, Some(&environment), Some(shell.raw()))
     }
 
     fn launch_with_environment(
         executable: &Path,
         arguments: &[OsString],
         environment: Option<&[u16]>,
+        parent: Option<HANDLE>,
     ) -> Result<Self> {
         let process = create_process(
             executable,
@@ -231,6 +306,7 @@ impl SuspendedProcess {
             executable.parent().unwrap_or(Path::new("")),
             CREATE_SUSPENDED,
             environment,
+            parent,
         )?;
         Ok(Self {
             handle: unsafe { Handle::from_raw(process.hProcess) },

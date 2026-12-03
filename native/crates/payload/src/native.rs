@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 movblock
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
+#[cfg(feature = "diagnostics-collection")]
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::{
     ffi::{CStr, c_void},
     fmt::Write,
@@ -13,12 +16,14 @@ use platform::{
 };
 use windows_sys::Win32::Foundation::{HMODULE, MAX_PATH};
 
+#[cfg(feature = "diagnostics-collection")]
+use crate::diagnostics;
 use crate::{
     capture,
     formatting::Text,
     managed,
     napi::{self, AUTO_LENGTH, CallbackInfo, Env, Module, OK, Property, Value},
-    runtime,
+    native_addons, runtime,
 };
 
 const WIN64_INTEGER_ARGUMENTS: usize = 4;
@@ -432,11 +437,207 @@ unsafe extern "C" fn capture_status(env: Env, info: CallbackInfo) -> Value {
     }
 }
 
+#[cfg(feature = "diagnostics-collection")]
+unsafe extern "C" fn arm_diagnostics(env: Env, info: CallbackInfo) -> Value {
+    unsafe {
+        let mut args = [ptr::null_mut(); 2];
+        if !arguments(env, info, &mut args) {
+            return ptr::null_mut();
+        }
+        let api = napi::api();
+        let mut length = 0;
+        if (api.get_value_string_utf16)(env, args[0], ptr::null_mut(), 0, &mut length) != OK {
+            return type_error(env, c"Expected an absolute diagnostics directory string");
+        }
+        if length == 0 || length > diagnostics::MAX_DIRECTORY_UNITS {
+            return range_error(
+                env,
+                c"Diagnostics directory must contain 1 to 180 characters",
+            );
+        }
+        let mut directory = [0u16; MAX_PATH as usize];
+        checked!((api.get_value_string_utf16)(
+            env,
+            args[0],
+            directory.as_mut_ptr(),
+            directory.len(),
+            &mut length
+        ));
+        let directory = &directory[..length];
+        if directory.contains(&0) {
+            return type_error(env, c"Diagnostics directory contains a NUL");
+        }
+        let drive = length >= 3
+            && directory[1] == b':' as u16
+            && (directory[2] == b'\\' as u16 || directory[2] == b'/' as u16);
+        let unc = length >= 3 && directory[0] == b'\\' as u16 && directory[1] == b'\\' as u16;
+        if !drive && !unc {
+            return type_error(env, c"Diagnostics directory must be absolute");
+        }
+        let error = diagnostics::arm(directory);
+        if error != 0 {
+            return hook_error(env, error);
+        }
+        unsigned(env, diagnostics::status())
+    }
+}
+
+#[cfg(feature = "diagnostics-collection")]
+unsafe extern "C" fn diagnostics_status(env: Env, info: CallbackInfo) -> Value {
+    unsafe {
+        let mut args = [ptr::null_mut(); 1];
+        if !arguments(env, info, &mut args) {
+            return ptr::null_mut();
+        }
+        unsigned(env, diagnostics::status())
+    }
+}
+
+#[cfg(feature = "diagnostics-collection")]
+unsafe fn utf8_string(env: Env, value: Value) -> Option<String> {
+    unsafe {
+        let api = napi::api();
+        let mut length = 0;
+        if (api.get_value_string_utf8)(env, value, ptr::null_mut(), 0, &mut length) != OK {
+            return None;
+        }
+        let mut buffer = Vec::with_capacity(length + 1);
+        buffer.resize(length + 1, 0u8);
+        let mut written = 0;
+        if (api.get_value_string_utf8)(
+            env,
+            value,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            &mut written,
+        ) != OK
+        {
+            return None;
+        }
+        buffer.set_len(written);
+        String::from_utf8(buffer).ok()
+    }
+}
+
+#[cfg(feature = "diagnostics-collection")]
+unsafe extern "C" fn diagnostics_event(env: Env, info: CallbackInfo) -> Value {
+    unsafe {
+        let mut args = [ptr::null_mut(); 3];
+        if !arguments(env, info, &mut args) {
+            return ptr::null_mut();
+        }
+        let Some(source) = utf8_string(env, args[0]) else {
+            return type_error(env, c"Expected an diagnostics source string");
+        };
+        let Some(fields) = utf8_string(env, args[1]) else {
+            return type_error(env, c"Expected an diagnostics fields string");
+        };
+        diagnostics::js_event(&source, &fields);
+        undefined(env)
+    }
+}
+
+#[cfg(feature = "diagnostics-collection")]
+unsafe extern "C" fn diagnostics_blob(env: Env, info: CallbackInfo) -> Value {
+    unsafe {
+        let mut args = [ptr::null_mut(); 2];
+        if !arguments(env, info, &mut args) {
+            return ptr::null_mut();
+        }
+        let api = napi::api();
+        let mut data: *mut c_void = ptr::null_mut();
+        let mut length = 0usize;
+        if (api.get_buffer_info)(env, args[0], &mut data, &mut length) != OK {
+            return type_error(env, c"Expected a Buffer");
+        }
+        match diagnostics::blob(data.cast(), length) {
+            Some(name) => {
+                let text = name.as_str();
+                let mut value = ptr::null_mut();
+                checked!((api.create_string_utf8)(
+                    env,
+                    text.as_ptr().cast(),
+                    text.len(),
+                    &mut value
+                ));
+                value
+            }
+            None => undefined(env),
+        }
+    }
+}
+
 unsafe extern "C" fn cleanup(owner: *mut c_void) {
     unsafe {
         if managed::cleanup(owner).is_err() {
             fatal(c"Failed to detach native hooks during environment cleanup");
         }
+    }
+}
+
+unsafe extern "C" fn register_native_addon(env: Env, info: CallbackInfo) -> Value {
+    unsafe {
+        let mut args = [ptr::null_mut(); 2];
+        if !arguments(env, info, &mut args) {
+            return ptr::null_mut();
+        }
+        let api = napi::api();
+        let mut length = 0;
+        if (api.get_value_string_utf16)(env, args[0], ptr::null_mut(), 0, &mut length) != OK {
+            return type_error(env, c"Expected an absolute native addon path string");
+        }
+        if length == 0 || length > native_addons::MAX_PREFIX_UNITS {
+            return range_error(env, c"Native addon path must contain 1 to 1024 characters");
+        }
+        let mut units = Vec::with_capacity(length + 1);
+        units.resize(length + 1, 0u16);
+        checked!((api.get_value_string_utf16)(
+            env,
+            args[0],
+            units.as_mut_ptr(),
+            units.len(),
+            &mut length
+        ));
+        units.truncate(length);
+        if units.contains(&0) {
+            return type_error(env, c"Native addon path contains a NUL");
+        }
+        let drive = length >= 3
+            && units[1] == b':' as u16
+            && (units[2] == b'\\' as u16 || units[2] == b'/' as u16);
+        let unc = length >= 3 && units[0] == b'\\' as u16 && units[1] == b'\\' as u16;
+        if !drive && !unc {
+            return type_error(env, c"Native addon path must be absolute");
+        }
+        let count = native_addons::register(&units);
+        if count == 0 {
+            return range_error(env, c"Too many declared native addon paths");
+        }
+        unsigned(env, count)
+    }
+}
+
+unsafe extern "C" fn arm_native_addon_filter(env: Env, info: CallbackInfo) -> Value {
+    unsafe {
+        let mut args = [ptr::null_mut(); 1];
+        if !arguments(env, info, &mut args) {
+            return ptr::null_mut();
+        }
+        let error = native_addons::arm();
+        if error != 0 {
+            return hook_error(env, error);
+        }
+        unsigned(env, native_addons::status())
+    }
+}
+
+unsafe extern "C" fn native_addon_filter_status(env: Env, info: CallbackInfo) -> Value {
+    unsafe {
+        let mut args = [ptr::null_mut(); 1];
+        if !arguments(env, info, &mut args) {
+            return ptr::null_mut();
+        }
+        unsigned(env, native_addons::status())
     }
 }
 
@@ -496,7 +697,8 @@ unsafe extern "C" fn initialize(env: Env, exports: Value) -> Value {
             release_properties.len(),
             release_properties.as_ptr()
         ));
-        for (name, callback) in [
+        #[cfg_attr(not(feature = "diagnostics-collection"), allow(unused_mut))]
+        let mut functions: Vec<(&CStr, napi::Callback)> = alloc::vec![
             (c"getExport", get_export as napi::Callback),
             (c"call", call),
             (c"attach", attach),
@@ -507,7 +709,18 @@ unsafe extern "C" fn initialize(env: Env, exports: Value) -> Value {
             (c"isDrained", is_drained),
             (c"armDlVmCapture", arm_capture),
             (c"dlVmCaptureStatus", capture_status),
-        ] {
+            (c"registerNativeAddon", register_native_addon),
+            (c"armNativeAddonFilter", arm_native_addon_filter),
+            (c"nativeAddonFilterStatus", native_addon_filter_status),
+        ];
+        #[cfg(feature = "diagnostics-collection")]
+        functions.extend([
+            (c"armDiagnostics", arm_diagnostics as napi::Callback),
+            (c"diagnosticsStatus", diagnostics_status as napi::Callback),
+            (c"diagnosticsEvent", diagnostics_event as napi::Callback),
+            (c"diagnosticsBlob", diagnostics_blob as napi::Callback),
+        ]);
+        for (name, callback) in functions {
             let mut value = ptr::null_mut();
             checked!((api.create_function)(
                 env,
