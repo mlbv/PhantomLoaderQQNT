@@ -16,7 +16,7 @@ PhantomLoader.exe install --elevate
 
 Start QQ through the **QQNT (PhantomLoader)** desktop shortcut. To reuse an existing profile, supply `--profile-directory` during installation. QQ discovery uses Tencent registry entries and Windows known folders; custom paths must be absolute. `PhantomLoader.exe verify-bundle --bundle-directory <extracted>` checks an extracted bundle's inventory, file fingerprints and profile without installing.
 
-The bundle's `profile.json` pins the supported current version, accepted base/build pairs and file fingerprints. It accepts QQNT 9.9.38-54985 with either the 9.9.37-54395 hot-update base or the 9.9.38-54985 full-install base. Unsupported staged updates are skipped by clearing `readyVersion` before installation or launch; pending update installers are refused. Preflight previews this action without changing the selector.
+The bundle's `profile.json` pins the supported current version, accepted base/build pairs and file fingerprints. It accepts QQNT 9.9.38-55173 with selector base/build pairs 9.9.37-54395/54395, 9.9.38-54985/54985 or 9.9.38-55173/55173. Unsupported staged updates are skipped by clearing `readyVersion` before installation or launch; pending update installers are refused. Preflight previews this action without changing the selector.
 
 Installation retains the original package bytes, installs the bootstrap and changes the package entry point. The payload applies the verifier and wrapper inspection patches before normal wrapper initialization. The shortcut points to the native executable and can be recreated from the installation receipt.
 

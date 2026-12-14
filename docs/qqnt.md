@@ -5,9 +5,9 @@
 
 The telemetry and security findings below were established on Windows x64 QQNT 9.9.33-52230, whose `resources/app/wrapper.node` has SHA-256 `63112ab9161e127f5f7e17998a7196e143808923fb54cbbf7b4e21426187a5f0`. That build contains 1,005 registered serialized V8 caches in `major.node` and uses V8 14.4.258.16.
 
-The current [compatibility profile](../distribution/profile.json) targets QQNT 9.9.38-54985. The bounded incremental review described below was performed on 9.9.37-54395, and the telemetry routes and earlier security findings retain their original build scope unless that review explicitly confirms the corresponding newer path.
+The current [compatibility profile](../distribution/profile.json) targets QQNT 9.9.38-55173. The bounded incremental review described below was performed on 9.9.37-54395, and the telemetry routes and earlier security findings retain their original build scope unless that review explicitly confirms the corresponding newer path.
 
-PhantomLoaderQQNT 1.2.0 provides LiteLoader compatibility version 5.2.1, and each plugin selects its facade in the manifest before receiving it through `onLoad(api)`. Both facades share plugin state and storage; the native binding is `phantomloader_native`, with `liteloader_native` retained as an alias. The compatibility profile identifies the verifier and loader-hook targets for this module set, while core configuration remains in `data/LiteLoader/config.json`; the `local://` resource scheme and synchronous preload transport remain available to both API facades.
+PhantomLoaderQQNT 1.2.1 provides LiteLoader compatibility version 5.2.1, and each plugin selects its facade in the manifest before receiving it through `onLoad(api)`. Both facades share plugin state and storage; the native binding is `phantomloader_native`, with `liteloader_native` retained as an alias. The compatibility profile identifies the verifier and loader-hook targets for this module set, while core configuration remains in `data/LiteLoader/config.json`; the `local://` resource scheme and synchronous preload transport remain available to both API facades.
 
 ## QQNT 9.9.37-54395 update review
 

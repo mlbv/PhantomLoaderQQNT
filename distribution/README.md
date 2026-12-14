@@ -3,7 +3,7 @@
 
 # PhantomLoaderQQNT offline installer
 
-This Windows 11 x64 bundle installs PhantomLoaderQQNT 1.2.0 for QQNT 9.9.38-54985, with LiteLoader API compatibility 5.2.1 and native API version 1. Installation, launch, removal and local capture reporting run as native Rust executables.
+This Windows 11 x64 bundle installs PhantomLoaderQQNT 1.2.1 for QQNT 9.9.38-55173, with LiteLoader API compatibility 5.2.1 and native API version 1. Installation, launch, removal and local capture reporting run as native Rust executables.
 
 Follow the [release verification guide](https://github.com/mlbv/PhantomLoaderQQNT/blob/main/docs/releases.md) before using a downloaded bundle.
 
@@ -26,7 +26,7 @@ Other path options are `--install-directory`, `--desktop-directory` and `--bundl
 
 Installation checks the exact QQ version selectors and file fingerprints in `profile.json`, saves the original package as `original-package.bin` and installs a bootstrap through the package entry point. It creates the **QQNT (PhantomLoader)** shortcut, which launches the installed native executable. The mandatory native payload applies the profiled verifier and wrapper inspection patches before normal wrapper initialization.
 
-The profile accepts the hot-update base `9.9.37-54395` and full-install base `9.9.38-54985` with their corresponding build IDs and recorded executable fingerprints. A staged update to an unsupported version is skipped by clearing `readyVersion`; a pending update installer is refused.
+The profile accepts selector base/build pairs `9.9.37-54395`/`54395`, `9.9.38-54985`/`54985` and `9.9.38-55173`/`55173` with their recorded executable fingerprints. A staged update to an unsupported version is skipped by clearing `readyVersion`; a pending update installer is refused.
 
 From the installed runtime directory:
 
