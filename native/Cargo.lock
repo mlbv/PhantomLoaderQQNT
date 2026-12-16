@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "neohook-embed"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "iced-x86",
  "neohook",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "phantomloader"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "phantomloader-platform",
  "serde",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "phantomloader-payload"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "neohook-embed",
  "phantomloader-platform",
@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "phantomloader-platform"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "serde_json",
  "sha2",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "phantomloader-setup"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "phantomloader",
  "phantomloader-platform",

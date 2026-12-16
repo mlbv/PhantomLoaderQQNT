@@ -3,7 +3,7 @@
 
 # PhantomLoaderQQNT offline installer
 
-This Windows 11 x64 bundle installs PhantomLoaderQQNT 1.2.1 for QQNT 9.9.38-55173, with LiteLoader API compatibility 5.2.1 and native API version 1. Installation, launch, removal and local capture reporting run as native Rust executables.
+This Windows 11 x64 bundle installs PhantomLoaderQQNT 1.2.2 for QQNT 9.9.38-55173, with LiteLoader API compatibility 5.2.1 and native API version 1. Installation, launch, removal and local capture reporting run as native Rust executables.
 
 Follow the [release verification guide](https://github.com/mlbv/PhantomLoaderQQNT/blob/main/docs/releases.md) before using a downloaded bundle.
 

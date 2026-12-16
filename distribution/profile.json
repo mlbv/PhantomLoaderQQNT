@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "platformVersion": "1.2.1",
+  "platformVersion": "1.2.2",
   "qqVersion": "9.9.38-55173",
   "buildVersion": "55173",
   "selectorBases": [
@@ -10,7 +10,7 @@
   ],
   "platform": "win32",
   "architecture": "x64",
-  "loaderVersion": "1.2.1",
+  "loaderVersion": "1.2.2",
   "liteloaderCompatibilityVersion": "5.2.1",
   "nativeApiVersion": 1,
   "native": {

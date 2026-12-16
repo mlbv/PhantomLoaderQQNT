@@ -10,7 +10,7 @@
 
 一个基于 LiteLoaderQQNT 的 QQNT 插件平台。
 
-**版本 1.2.1 · LiteLoader API 兼容版本 5.2.1 · Windows 11 x64 · QQNT 9.9.38-55173**
+**版本 1.2.2 · LiteLoader API 兼容版本 5.2.1 · Windows 11 x64 · QQNT 9.9.38-55173**
 
 ## 安装与启动
 
@@ -31,7 +31,7 @@
 
 ~~~js
 exports.onLoad = (PhantomLoader) => {
-    PhantomLoader.versions.phantomloader; // "1.2.1"
+    PhantomLoader.versions.phantomloader; // "1.2.2"
     PhantomLoader.api.intercept.register("my-plugin", "external", handler);
 };
 ~~~

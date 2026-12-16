@@ -36,7 +36,9 @@ use windows_sys::Win32::{
     },
     Globalization::{CSTR_EQUAL, CompareStringOrdinal},
     Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
-    Storage::FileSystem::{FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx, ReplaceFileW},
+    Storage::FileSystem::{
+        FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx, GetLongPathNameW, ReplaceFileW,
+    },
     System::{
         Com::{CoCreateGuid, CoTaskMemFree},
         Diagnostics::ToolHelp::{
@@ -383,7 +385,7 @@ pub fn shortcut_matches(path: &Path, install: &Path, qq_root: &Path) -> Result<b
         let length = actual.iter().position(|&unit| unit == 0).unwrap();
         let actual = OsString::from_wide(&actual[..length]);
         let equal = if matches!(index, 0 | 2 | 3) {
-            windows_equal(&actual, &expected)?
+            path_equal(&actual, &expected)?
         } else {
             actual == expected
         };
@@ -584,6 +586,28 @@ fn windows_equal(left: &OsStr, right: &OsStr) -> Result<bool> {
     }
 }
 
+fn long_path_name(path: &OsStr) -> Option<OsString> {
+    let input = wide(path).ok()?;
+    let mut output = vec![0u16; 32768];
+    let length =
+        unsafe { GetLongPathNameW(input.as_ptr(), output.as_mut_ptr(), output.len() as u32) };
+    if length == 0 || length as usize >= output.len() {
+        return None;
+    }
+    output.truncate(length as usize);
+    Some(OsString::from_wide(&output))
+}
+
+fn path_equal(left: &OsStr, right: &OsStr) -> Result<bool> {
+    if windows_equal(left, right)? {
+        return Ok(true);
+    }
+    match (long_path_name(left), long_path_name(right)) {
+        (Some(left), Some(right)) => windows_equal(&left, &right),
+        _ => Ok(false),
+    }
+}
+
 fn hresult(operation: &str, status: i32) -> Result<()> {
     if status < 0 {
         Err(format!(
@@ -749,7 +773,10 @@ fn cleanup_event(executable: &Path) -> Result<Vec<u16>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::{Foundation::LocalFree, UI::Shell::CommandLineToArgvW};
+    use windows_sys::Win32::{
+        Foundation::LocalFree, Storage::FileSystem::GetShortPathNameW,
+        UI::Shell::CommandLineToArgvW,
+    };
 
     #[test]
     fn elevation_parameters_round_trip_through_windows_parser() {
@@ -790,6 +817,28 @@ mod tests {
     }
 
     #[test]
+    fn shortcut_path_comparison_resolves_eight_dot_three_names() {
+        let root = std::env::temp_dir().join(format!(
+            "PhantomLoaderQQNT-long-path-{}",
+            unique_token().unwrap()
+        ));
+        let long = root.join("A Long Directory Name For Short Alias");
+        fs::create_dir_all(&long).unwrap();
+        let input = wide(long.as_os_str()).unwrap();
+        let mut buffer = vec![0u16; 32768];
+        let length =
+            unsafe { GetShortPathNameW(input.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+        let short = if length > 0 && (length as usize) < buffer.len() {
+            OsString::from_wide(&buffer[..length as usize])
+        } else {
+            long.as_os_str().to_owned()
+        };
+        assert!(path_equal(long.as_os_str(), &short).unwrap());
+        assert!(path_equal(&short, long.as_os_str()).unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn shortcut_round_trip_checks_fields_and_rejects_unrelated_files() {
         let root = std::env::temp_dir().join(format!(
             "PhantomLoaderQQNT-shortcut-{}",
@@ -817,9 +866,12 @@ mod tests {
                 link.GetPath(&mut target, null_mut(), SLGP_RAWPATH.0 as u32)
                     .unwrap();
                 let length = target.iter().position(|&unit| unit == 0).unwrap();
-                assert_eq!(
-                    PathBuf::from(OsString::from_wide(&target[..length])),
-                    install.join("PhantomLoaderUI.exe")
+                assert!(
+                    path_equal(
+                        &OsString::from_wide(&target[..length]),
+                        install.join("PhantomLoaderUI.exe").as_os_str()
+                    )
+                    .unwrap()
                 );
                 let mut arguments = [0; 2];
                 link.GetArguments(&mut arguments).unwrap();
