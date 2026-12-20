@@ -1,16 +1,17 @@
 {
   "schemaVersion": 1,
-  "platformVersion": "1.2.2",
-  "qqVersion": "9.9.38-55173",
-  "buildVersion": "55173",
+  "platformVersion": "1.2.3",
+  "qqVersion": "9.9.38-55723",
+  "buildVersion": "55723",
   "selectorBases": [
     { "baseVersion": "9.9.37-54395", "buildId": "54395" },
     { "baseVersion": "9.9.38-54985", "buildId": "54985" },
-    { "baseVersion": "9.9.38-55173", "buildId": "55173" }
+    { "baseVersion": "9.9.38-55173", "buildId": "55173" },
+    { "baseVersion": "9.9.38-55723", "buildId": "55723" }
   ],
   "platform": "win32",
   "architecture": "x64",
-  "loaderVersion": "1.2.2",
+  "loaderVersion": "1.2.3",
   "liteloaderCompatibilityVersion": "5.2.1",
   "nativeApiVersion": 1,
   "native": {
@@ -20,62 +21,62 @@
       "returnValue": 1
     },
     "wrapper": {
-      "timeDateStamp": "0x6b0d3f31",
-      "imageSize": "0x077d5000",
+      "timeDateStamp": "0x6b17dfe3",
+      "imageSize": "0x077fc000",
       "hooks": {
         "appendTask": {
-          "rva": "0x01da3cb0",
+          "rva": "0x01dadd40",
           "prologue": "55 56 48 83 ec 48 48 8d 6c 24 40 48 c7 45 00 fe ff ff ff 48 89 d6 48 89"
         },
         "growTasks": {
-          "rva": "0x01da3d80",
+          "rva": "0x01dade10",
           "prologue": "55 41 57 41 56 41 54 56 57 53 48 83 ec 40 48 8d 6c 24 40 48 c7 45 f8 fe"
         },
         "executeProgram": {
-          "rva": "0x01d5de40",
+          "rva": "0x01d67ed0",
           "prologue": "56 57 48 83 ec 28 48 89 d6 48 89 cf e8 af ed ff ff 48 89 f9 48 89 f2 48"
         },
         "configGetter": {
-          "rva": "0x01d49120",
-          "prologue": "56 57 55 53 48 83 ec 28 89 d5 48 89 cb 48 8d 71 30 48 89 f1 e8 b7 16 a6 fe"
+          "rva": "0x01d531b0",
+          "prologue": "56 57 55 53 48 83 ec 28 89 d5 48 89 cb 48 8d 71 30 48 89 f1 e8 97 8e a5 fe"
         },
         "configApply": {
-          "rva": "0x01d48b50",
+          "rva": "0x01d52be0",
           "prologue": "55 41 57 41 56 41 55 41 54 56 57 53 48 81 ec d8 00 00 00 48 8d ac 24 80 00 00 00 0f 29 75 40 48"
         },
         "taskExecute": {
-          "rva": "0x01d94150",
+          "rva": "0x01d9e1e0",
           "prologue": "55 56 57 48 83 ec 60 48 8d 6c 24 60 48 c7 45 f8 fe ff ff ff"
         },
         "storeWrite": {
-          "rva": "0x0376f270",
+          "rva": "0x03784f70",
           "prologue": "55 41 56 56 57 53 48 81 ec 50 01 00 00 48 8d ac 24 80 00 00 00"
         },
         "securitySend": {
-          "rva": "0x0779a2e",
+          "rva": "0x0077b29e",
           "prologue": "55 41 57 41 56 56 57 53 48 81 ec 58 01 00 00 48 8d ac 24 80 00 00 00"
         },
         "nativeAddonFilter": {
-          "rva": "0x02fe77a0",
+          "rva": "0x02ffc110",
           "prologue": "41 57 41 56 56 57 53 48 83 ec 20 49 89 d7 31 ff 45 31 c0 e8 d8 fa ff ff 85 c0 0f 84 6c 01 00 00"
         }
       },
       "inspectionPatches": [
         {
           "name": "signingStackInspection",
-          "rva": "0x00c50fb9",
-          "expected": "8b 05 01 77 e6 05",
+          "rva": "0x00c55b39",
+          "expected": "8b 05 11 73 e8 05",
           "replacement": "e9 cd 38 00 00 90"
         },
         {
           "name": "handleInspection",
-          "rva": "0x037bc390",
-          "expected": "48 8d 0d df 34 3b 01 ff 15 23 e1 3b 01",
+          "rva": "0x037d2090",
+          "expected": "48 8d 0d 0f 60 3b 01 ff 15 4b 0c 3c 01",
           "replacement": "66 41 c7 06 00 00 e9 8f 0a 00 00 90 90"
         },
         {
           "name": "processRegionCollection",
-          "rva": "0x037c6b8b",
+          "rva": "0x037dc88b",
           "expected": "0f 85 62 01 00 00",
           "replacement": "e9 63 01 00 00 90"
         }
@@ -129,9 +130,9 @@
     }
   },
   "originalPackage": {
-    "path": "versions/9.9.38-55173/resources/app/package.json",
+    "path": "versions/9.9.38-55723/resources/app/package.json",
     "bytes": 486,
-    "sha256": "fe1c8d76d5f2ce323cc537a29a00218b403f482347ea92b85c3740a01363eb01",
+    "sha256": "bd2bc6b70035be742e9148dcaf1aa8d077f98461fe60d9b0406855922971d1d6",
     "main": "./application.asar/app_launcher/index.js"
   },
   "files": [
@@ -141,28 +142,29 @@
       "sha256": "a4660ce4310c45016a3abfd170a6106cd9dbe0e1659a39f1c051152b305d0671",
       "alternatives": [
         { "bytes": 1718832, "sha256": "e470e687479ff6c7c51231de0b0b75d44b9064b7468aa0cba66a5637f2cf0d7b" },
-        { "bytes": 1718824, "sha256": "b0910849fd0b3d69948928d3e7f53cec0ed5ca9058d826eb729d04e1d648e832" }
+        { "bytes": 1718824, "sha256": "b0910849fd0b3d69948928d3e7f53cec0ed5ca9058d826eb729d04e1d648e832" },
+        { "bytes": 1718824, "sha256": "a8ccca469bfb553a6253ab0abd593a69139bf03e5ac1d28c15fe272526cbb17d" }
       ]
     },
     {
-      "path": "versions/9.9.38-55173/QQNT.dll",
+      "path": "versions/9.9.38-55723/QQNT.dll",
       "bytes": 214607408,
       "sha256": "8d082eebcae5744062f111c29a6ba1b9ef039f66cc6257a0ae405dfedbaec456"
     },
     {
-      "path": "versions/9.9.38-55173/resources/app/wrapper.node",
-      "bytes": 118906920,
-      "sha256": "6f6e0dbde60ed2d1e11fe3bed9520e197b8ce074b8c8087d2fd3deb45f85e47a"
+      "path": "versions/9.9.38-55723/resources/app/wrapper.node",
+      "bytes": 119067176,
+      "sha256": "58677b337612f16905b8467e0e810976a0e4e82cfb58ebabe40f9b5b93abe30f"
     },
     {
-      "path": "versions/9.9.38-55173/resources/app/application.asar",
-      "bytes": 31553784,
-      "sha256": "76caeae06d8a55d243351ac7a394a8d49648bf1ffc333dab7c73f587e6bdec05"
+      "path": "versions/9.9.38-55723/resources/app/application.asar",
+      "bytes": 31696408,
+      "sha256": "6c6a95fb27beb12b70ae973f9e8bf5a2ff88e2bd0cc3b79076be03c13db55c6f"
     },
     {
-      "path": "versions/9.9.38-55173/resources/app/major.node",
-      "bytes": 115185704,
-      "sha256": "f56f188ce2aca1768253381b59564114b2fb4893e6afb0ff0e76568f191e202d"
+      "path": "versions/9.9.38-55723/resources/app/major.node",
+      "bytes": 118077992,
+      "sha256": "a3e8905eba7905d7a464577b3e8f15036c5ecb0f579410e457bea0c22f7eafab"
     }
   ]
 }
