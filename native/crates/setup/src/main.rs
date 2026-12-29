@@ -53,17 +53,19 @@ fn execute(arguments: &[OsString]) -> Result<u32> {
             if options.qq_root.is_none() {
                 elevated.extend(["--qq-root".into(), os::discover_qq()?.into_os_string()]);
             }
-            if options.profile_directory.is_none() {
-                elevated.extend([
-                    "--profile-directory".into(),
-                    os::default_profile_directory()?.into_os_string(),
-                ]);
-            }
-            if options.desktop_directory.is_none() {
-                elevated.extend([
-                    "--desktop-directory".into(),
-                    os::known_folder(os::Folder::Desktop)?.into_os_string(),
-                ]);
+            if !options.portable {
+                if options.profile_directory.is_none() {
+                    elevated.extend([
+                        "--profile-directory".into(),
+                        os::default_profile_directory()?.into_os_string(),
+                    ]);
+                }
+                if options.desktop_directory.is_none() {
+                    elevated.extend([
+                        "--desktop-directory".into(),
+                        os::known_folder(os::Folder::Desktop)?.into_os_string(),
+                    ]);
+                }
             }
         }
         return os::elevate(&elevated);
@@ -71,12 +73,23 @@ fn execute(arguments: &[OsString]) -> Result<u32> {
     let result = phantomloader_setup::run(&options);
     if result.is_ok()
         && options.show_error_dialog
-        && options.command == cli::Command::Install
+        && matches!(
+            options.command,
+            cli::Command::Install | cli::Command::Update
+        )
         && !options.check_only
     {
-        os::show_info(
-            "PhantomLoaderQQNT installation completed. Start QQ with the QQNT (PhantomLoader) desktop shortcut.",
-        );
+        if options.command == cli::Command::Update {
+            os::show_info("PhantomLoaderQQNT update completed. The existing profile was retained.");
+        } else if options.portable {
+            os::show_info(
+                "Portable PhantomLoaderQQNT installation completed. Start QQ with PhantomLoader.exe launch from the installed runtime.",
+            );
+        } else {
+            os::show_info(
+                "PhantomLoaderQQNT installation completed. Start QQ with the QQNT (PhantomLoader) desktop shortcut.",
+            );
+        }
     }
     result
 }

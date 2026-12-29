@@ -10,7 +10,7 @@
 
 一个基于 LiteLoaderQQNT 的 QQNT 插件平台。
 
-**版本 1.2.3 · LiteLoader API 兼容版本 5.2.1 · Windows 11 x64 · QQNT 9.9.38-55723**
+**版本 1.2.4 · LiteLoader API 兼容版本 5.2.1 · Windows 11 x64 · QQNT 9.9.39-56063**
 
 ## 安装与启动
 
@@ -21,7 +21,32 @@
 3. 右键 `PhantomLoader.exe`选择以管理员权限运行，或运行 `.\PhantomLoader.exe install --elevate`。注: 若 QQNT 本身不在需要管理员权限写入的文件夹内则无需提权。
 4. 使用桌面上的 **QQNT (PhantomLoader)** 快捷方式启动。
 
-当前源码中的兼容性配置面向 QQNT 9.9.38-55723。QQ 热更新可能保留旧版启动程序和基础版本，因此即使显示相同的 QQ 版本，不同安装也可能得到不同的校验结果。自定义路径、兼容性要求和卸载步骤见 [Windows distribution](docs/distribution.md)。
+也可以直接指定 QQNT 路径启动，并在路径后附加 QQ 参数；无需 PowerShell：
+
+~~~text
+.\PhantomLoader.exe "D:\Tencent\QQNT"
+.\PhantomLoader.exe "D:\Tencent\QQNT\QQ.exe" --no-sandbox
+.\PhantomLoader.exe launch --qq-root "D:\Tencent\QQNT" -- --no-sandbox
+~~~
+
+安装到 U 盘或可整体复制的 QQNT 目录时，可使用便携安装：
+
+~~~text
+.\PhantomLoader.exe install --portable --qq-root "D:\Tencent\QQNT"
+~~~
+
+便携安装不创建桌面快捷方式，运行时位于 QQNT 根目录的 `PhantomLoaderQQNT`，数据位于 `PhantomLoaderQQNT-data`，启动脚本按相对位置解析路径。复制或移动整个 QQNT 目录后，直接运行其中的 `PhantomLoaderQQNT\PhantomLoader.exe launch`，或使用 `PhantomLoader.exe "新的QQNT路径"` 即可。
+
+更新已有安装时，先关闭 QQ 并将新发行包解压到 QQNT 目录和 profile 之外，然后在新发行包目录中运行：
+
+~~~text
+.\PhantomLoader.exe update --check-only --qq-root "D:\Tencent\QQNT"
+.\PhantomLoader.exe update --qq-root "D:\Tencent\QQNT"
+~~~
+
+`update` 会保留 profile、插件、配置和捕获记录，替换运行时并刷新引导脚本和快捷方式；便携安装模式从原有回执自动识别，无需重新安装。旧的 PowerShell 脚本安装仍需先卸载再安装。
+
+当前源码中的兼容性配置面向 QQNT 9.9.39-56063。QQ 热更新可能保留旧版启动程序和基础版本，因此即使显示相同的 QQ 版本，不同安装也可能得到不同的校验结果。自定义路径、便携安装、兼容性要求和卸载步骤见 [Windows distribution](docs/distribution.md)。
 
 ## 插件与兼容性
 
@@ -31,7 +56,7 @@
 
 ~~~js
 exports.onLoad = (PhantomLoader) => {
-    PhantomLoader.versions.phantomloader; // "1.2.3"
+    PhantomLoader.versions.phantomloader; // "1.2.4"
     PhantomLoader.api.intercept.register("my-plugin", "external", handler);
 };
 ~~~

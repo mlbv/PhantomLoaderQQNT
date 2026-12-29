@@ -12,19 +12,31 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
+        Self::create(false)
+    }
+    fn portable() -> Self {
+        Self::create(true)
+    }
+    fn create(portable: bool) -> Self {
         let root = std::env::temp_dir().join(format!("pl-{}", os::unique_token().unwrap()));
         let profile = bundle::tests::fixture(&root.join("bundle"));
         let bundle =
             Bundle::load_with_profile(&root.join("bundle"), false, false, &profile).unwrap();
-        let locations = Locations::new(
-            &root.join("qq"),
-            &root.join("qq/PhantomLoaderQQNT"),
-            &root.join("profile"),
-            &root.join("desktop"),
-            &bundle.profile,
-        )
-        .unwrap();
-        fs::create_dir_all(&locations.desktop).unwrap();
+        let locations = if portable {
+            Locations::portable(&root.join("qq"), &bundle.profile).unwrap()
+        } else {
+            Locations::new(
+                &root.join("qq"),
+                &root.join("qq/PhantomLoaderQQNT"),
+                &root.join("profile"),
+                &root.join("desktop"),
+                &bundle.profile,
+            )
+            .unwrap()
+        };
+        if !portable {
+            fs::create_dir_all(&locations.desktop).unwrap();
+        }
         fs::create_dir_all(locations.profile.join("plugins/example")).unwrap();
         fs::write(
             locations.profile.join("plugins/example/manifest.json"),
@@ -45,15 +57,27 @@ impl Fixture {
         }
     }
     fn install(&self) -> Result<()> {
-        let (owns, shortcut) = preflight_assets(&self.bundle, &self.locations)?;
+        self.install_mode(false)
+    }
+    fn install_portable(&self) -> Result<()> {
+        self.install_mode(true)
+    }
+    fn install_mode(&self, portable: bool) -> Result<()> {
+        let (owns, shortcut) = preflight_assets(&self.bundle, &self.locations, portable)?;
+        let bootstrap = if portable {
+            portable_bootstrap_bytes(&self.bundle.profile)?
+        } else {
+            bootstrap_bytes(&self.locations.install, &self.locations.profile)?
+        };
         install_transaction(
             &self.bundle,
             &self.locations,
             &self.original,
             &modified_package(&self.original)?,
-            &bootstrap_bytes(&self.locations.install, &self.locations.profile)?,
+            &bootstrap,
             owns,
             shortcut,
+            portable,
             |_| Ok(()),
         )
     }
@@ -82,13 +106,13 @@ impl Drop for Fixture {
 fn native_install_receipt_idempotence_launch_validation_and_removal_roundtrip() {
     let fixture = Fixture::new();
     assert_eq!(
-        preflight_assets(&fixture.bundle, &fixture.locations).unwrap(),
+        preflight_assets(&fixture.bundle, &fixture.locations, false).unwrap(),
         (true, false)
     );
     assert!(!fixture.locations.install.exists());
     fixture.install().unwrap();
     let installed = fixture.installed(false).unwrap();
-    matching_installation(&installed, &fixture.bundle, &fixture.locations).unwrap();
+    matching_installation(&installed, &fixture.bundle, &fixture.locations, false).unwrap();
     assert_eq!(
         bundle::read(&fixture.package()).unwrap(),
         modified_package(&fixture.original).unwrap()
@@ -110,16 +134,325 @@ fn native_install_receipt_idempotence_launch_validation_and_removal_roundtrip() 
     assert_eq!(bundle::read(&fixture.plugin()).unwrap(), b"plugin-owned");
 }
 
+fn updated_bundle(root: &Path) -> (Bundle, Vec<u8>) {
+    let bundle_root = root.join("updated-bundle");
+    let mut profile_bytes = bundle::tests::fixture(&bundle_root);
+    let mut profile: serde_json::Value = serde_json::from_slice(&profile_bytes).unwrap();
+    let version = "1.2.4";
+    profile["platformVersion"] = version.into();
+    profile["loaderVersion"] = version.into();
+    profile_bytes = serde_json::to_vec(&profile).unwrap();
+    fs::write(bundle_root.join("profile.json"), &profile_bytes).unwrap();
+    fs::write(
+        bundle_root.join("loader/distribution/profile.json"),
+        &profile_bytes,
+    )
+    .unwrap();
+    let loader_path = bundle_root.join("loader/package.json");
+    let mut loader: serde_json::Value = bundle::json(&loader_path).unwrap();
+    loader["version"] = version.into();
+    fs::write(&loader_path, serde_json::to_vec(&loader).unwrap()).unwrap();
+    fs::write(
+        bundle_root.join("payload/phantomloader.exe"),
+        b"injector-v2",
+    )
+    .unwrap();
+    let mut manifest: serde_json::Value = bundle::json(&bundle_root.join("bundle.json")).unwrap();
+    manifest["bundleVersion"] = version.into();
+    manifest["loaderVersion"] = version.into();
+    for entry in manifest["files"].as_array_mut().unwrap() {
+        let path = entry["path"].as_str().unwrap().to_owned();
+        if matches!(
+            path.as_str(),
+            "profile.json"
+                | "loader/distribution/profile.json"
+                | "loader/package.json"
+                | "payload/phantomloader.exe"
+        ) {
+            let fingerprint = bundle::fingerprint(&bundle_root.join(&path), &path).unwrap();
+            entry["bytes"] = fingerprint.bytes.into();
+            entry["sha256"] = fingerprint.sha256.into();
+        }
+    }
+    fs::write(
+        bundle_root.join("bundle.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let bundle = Bundle::load_with_profile(&bundle_root, false, false, &profile_bytes).unwrap();
+    (bundle, profile_bytes)
+}
+
+#[test]
+fn portable_update_replaces_runtime_and_preserves_profile() {
+    let fixture = Fixture::portable();
+    fixture.install_portable().unwrap();
+    let (bundle, profile) = updated_bundle(&fixture.root);
+    let installed = Installed::from_bundle(
+        Bundle::load_with_profile(&fixture.locations.install, true, true, &profile).unwrap(),
+        Some(&fixture.locations.qq_root),
+        true,
+    )
+    .unwrap();
+    let locations = Locations::portable(&installed.locations.qq_root, &bundle.profile).unwrap();
+    let plan = plan_update(&installed, &bundle, &locations, true).unwrap();
+    assert!(!plan.replace_package);
+    assert!(!plan.replace_bootstrap);
+    let commit =
+        update_transaction(&installed, &bundle, &locations, &plan, true, |_| Ok(())).unwrap();
+    finish_update_cleanup(commit).unwrap();
+    let updated = Installed::from_bundle(
+        Bundle::load_with_profile(&locations.install, true, false, &profile).unwrap(),
+        Some(&fixture.locations.qq_root),
+        false,
+    )
+    .unwrap();
+    assert_eq!(updated.bundle.profile.loader_version, "1.2.4");
+    assert!(updated.receipt.portable);
+    assert!(updated.restore_package);
+    assert_eq!(
+        bundle::read(&locations.install.join("payload/phantomloader.exe")).unwrap(),
+        b"injector-v2"
+    );
+    assert_eq!(
+        bundle::read(&locations.profile.join("plugins/example/manifest.json")).unwrap(),
+        b"plugin-owned"
+    );
+}
+
+#[test]
+fn standard_update_replaces_runtime_and_refreshes_shortcut() {
+    let fixture = Fixture::new();
+    fixture.install().unwrap();
+    let (bundle, profile) = updated_bundle(&fixture.root);
+    let installed = Installed::from_bundle(
+        Bundle::load_with_profile(&fixture.locations.install, true, true, &profile).unwrap(),
+        Some(&fixture.locations.qq_root),
+        true,
+    )
+    .unwrap();
+    let locations = Locations::new(
+        &installed.locations.qq_root,
+        &installed.locations.install,
+        &installed.locations.profile,
+        &installed.locations.desktop,
+        &bundle.profile,
+    )
+    .unwrap();
+    let plan = plan_update(&installed, &bundle, &locations, false).unwrap();
+    let commit =
+        update_transaction(&installed, &bundle, &locations, &plan, false, |_| Ok(())).unwrap();
+    finish_update_cleanup(commit).unwrap();
+    let updated = Installed::from_bundle(
+        Bundle::load_with_profile(&locations.install, true, false, &profile).unwrap(),
+        Some(&fixture.locations.qq_root),
+        false,
+    )
+    .unwrap();
+    assert_eq!(updated.bundle.profile.loader_version, "1.2.4");
+    assert!(updated.restore_package);
+    assert!(
+        os::shortcut_matches(
+            &locations.shortcut().unwrap(),
+            &locations.install,
+            &locations.qq_root
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        bundle::read(&locations.profile.join("plugins/example/manifest.json")).unwrap(),
+        b"plugin-owned"
+    );
+}
+
+fn updated_version_bundle(root: &Path) -> (Bundle, Vec<u8>, Vec<u8>) {
+    let bundle_root = root.join("versioned-bundle");
+    let mut profile_bytes = bundle::tests::fixture(&bundle_root);
+    let mut profile: serde_json::Value = serde_json::from_slice(&profile_bytes).unwrap();
+    let old_prefix = format!("versions/{}/", profile["qqVersion"].as_str().unwrap());
+    let qq_version = "9.9.99-99999";
+    let build_version = "99999";
+    let version = "1.3.0";
+    profile["platformVersion"] = version.into();
+    profile["loaderVersion"] = version.into();
+    profile["qqVersion"] = qq_version.into();
+    profile["buildVersion"] = build_version.into();
+    for file in profile["files"].as_array_mut().unwrap() {
+        let path = file["path"]
+            .as_str()
+            .unwrap()
+            .replace(&old_prefix, &format!("versions/{qq_version}/"));
+        file["path"] = path.into();
+    }
+    let new_original = format!(
+        r#"{{"main":"./application.asar/app_launcher/index.js","version":"{qq_version}","buildVersion":"{build_version}","platform":"win32","eleArch":"x64"}}"#
+    )
+    .into_bytes();
+    profile["originalPackage"]["path"] =
+        format!("versions/{qq_version}/resources/app/package.json").into();
+    profile["originalPackage"]["bytes"] = (new_original.len() as u64).into();
+    profile["originalPackage"]["sha256"] = bundle::hash(&new_original).into();
+    profile_bytes = serde_json::to_vec(&profile).unwrap();
+    fs::write(bundle_root.join("profile.json"), &profile_bytes).unwrap();
+    fs::write(
+        bundle_root.join("loader/distribution/profile.json"),
+        &profile_bytes,
+    )
+    .unwrap();
+    let loader_path = bundle_root.join("loader/package.json");
+    let mut loader: serde_json::Value = bundle::json(&loader_path).unwrap();
+    loader["version"] = version.into();
+    fs::write(&loader_path, serde_json::to_vec(&loader).unwrap()).unwrap();
+    fs::write(
+        bundle_root.join("payload/phantomloader.exe"),
+        b"injector-versioned",
+    )
+    .unwrap();
+    let mut manifest: serde_json::Value = bundle::json(&bundle_root.join("bundle.json")).unwrap();
+    manifest["bundleVersion"] = version.into();
+    manifest["loaderVersion"] = version.into();
+    manifest["qqVersion"] = qq_version.into();
+    for entry in manifest["files"].as_array_mut().unwrap() {
+        let path = entry["path"].as_str().unwrap().to_owned();
+        if matches!(
+            path.as_str(),
+            "profile.json"
+                | "loader/distribution/profile.json"
+                | "loader/package.json"
+                | "payload/phantomloader.exe"
+        ) {
+            let fingerprint = bundle::fingerprint(&bundle_root.join(&path), &path).unwrap();
+            entry["bytes"] = fingerprint.bytes.into();
+            entry["sha256"] = fingerprint.sha256.into();
+        }
+    }
+    fs::write(
+        bundle_root.join("bundle.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let bundle = Bundle::load_with_profile(&bundle_root, false, false, &profile_bytes).unwrap();
+    (bundle, profile_bytes, new_original)
+}
+
+#[test]
+fn update_to_a_new_qqnt_profile_restores_old_package_and_installs_new_bootstrap() {
+    let fixture = Fixture::portable();
+    fixture.install_portable().unwrap();
+    let (bundle, profile, new_original) = updated_version_bundle(&fixture.root);
+    let new_package = fixture.locations.qq_root.join(format!(
+        "versions/{}/resources/app/package.json",
+        bundle.profile.qq_version
+    ));
+    fs::create_dir_all(new_package.parent().unwrap()).unwrap();
+    fs::write(&new_package, &new_original).unwrap();
+    let installed = Installed::from_bundle(
+        Bundle::load_with_profile(&fixture.locations.install, true, true, &profile).unwrap(),
+        Some(&fixture.locations.qq_root),
+        true,
+    )
+    .unwrap();
+    let locations = Locations::portable(&fixture.locations.qq_root, &bundle.profile).unwrap();
+    let plan = plan_update(&installed, &bundle, &locations, true).unwrap();
+    assert!(plan.old_package_restore);
+    assert!(plan.old_bootstrap_retire);
+    assert!(plan.create_bootstrap);
+    assert!(plan.replace_package);
+    let commit =
+        update_transaction(&installed, &bundle, &locations, &plan, true, |_| Ok(())).unwrap();
+    finish_update_cleanup(commit).unwrap();
+    assert_eq!(bundle::read(&fixture.package()).unwrap(), fixture.original);
+    assert_eq!(
+        bundle::read(&new_package).unwrap(),
+        modified_package(&new_original).unwrap()
+    );
+    assert!(locations.bootstrap(&bundle.profile).unwrap().exists());
+    assert!(!fixture.bootstrap().exists());
+    assert!(!fixture.bootstrap().parent().unwrap().exists());
+    let updated = Installed::from_bundle(
+        Bundle::load_with_profile(&locations.install, true, false, &profile).unwrap(),
+        Some(&fixture.locations.qq_root),
+        false,
+    )
+    .unwrap();
+    assert_eq!(updated.bundle.profile.loader_version, "1.3.0");
+    assert!(updated.restore_package);
+    assert_eq!(
+        bundle::read(&locations.profile.join("plugins/example/manifest.json")).unwrap(),
+        b"plugin-owned"
+    );
+}
+
+#[test]
+fn portable_install_is_self_contained_and_relocatable_without_shortcut() {
+    let fixture = Fixture::portable();
+    fixture.install_portable().unwrap();
+    let installed = fixture.installed(false).unwrap();
+    assert!(installed.receipt.portable);
+    assert!(installed.receipt.shortcut.is_none());
+    assert!(installed.receipt.qq_root.as_os_str().is_empty());
+    assert!(installed.receipt.install_directory.as_os_str().is_empty());
+    assert!(installed.receipt.profile_directory.as_os_str().is_empty());
+    assert!(installed.receipt.desktop_directory.as_os_str().is_empty());
+    matching_installation(&installed, &fixture.bundle, &fixture.locations, true).unwrap();
+    assert_eq!(installed.locations.profile, fixture.locations.profile);
+    let bootstrap = String::from_utf8(bundle::read(&fixture.bootstrap()).unwrap()).unwrap();
+    assert!(bootstrap.contains("path.resolve(__dirname, \"../../../../..\")"));
+    assert!(bootstrap.contains("\"PhantomLoaderQQNT-data\""));
+    assert!(
+        !bootstrap.contains(
+            &fixture
+                .locations
+                .install
+                .to_string_lossy()
+                .replace('\\', "\\\\")
+        )
+    );
+    let moved_root = fixture.root.join("moved").join("qq");
+    fs::create_dir_all(moved_root.parent().unwrap()).unwrap();
+    fs::rename(&fixture.locations.qq_root, &moved_root).unwrap();
+    let moved = Locations::portable(&moved_root, &fixture.bundle.profile).unwrap();
+    let loaded = Installed::from_bundle(
+        Bundle::load_with_profile(&moved.install, true, false, &fixture.profile).unwrap(),
+        Some(&moved_root),
+        false,
+    )
+    .unwrap();
+    assert!(loaded.receipt.portable);
+    assert!(paths::same(&loaded.locations.qq_root, &moved_root));
+    assert!(paths::same(&loaded.locations.profile, &moved.profile));
+    assert!(loaded.restore_package);
+    uninstall_transaction(
+        &Installed::from_bundle(
+            Bundle::load_with_profile(&moved.install, true, true, &fixture.profile).unwrap(),
+            Some(&moved_root),
+            true,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        bundle::read(&moved.package(&fixture.bundle.profile).unwrap()).unwrap(),
+        fixture.original
+    );
+    assert!(!moved.install.exists());
+    assert!(!moved.bootstrap(&fixture.bundle.profile).unwrap().exists());
+    assert_eq!(
+        bundle::read(&moved.profile.join("plugins/example/manifest.json")).unwrap(),
+        b"plugin-owned"
+    );
+}
+
 #[test]
 fn preflight_refuses_unowned_bootstrap_invalid_shortcut_and_path_overlaps() {
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.bootstrap().parent().unwrap()).unwrap();
     fs::write(fixture.bootstrap(), b"another program").unwrap();
-    assert!(preflight_assets(&fixture.bundle, &fixture.locations).is_err());
+    assert!(preflight_assets(&fixture.bundle, &fixture.locations, false).is_err());
     assert!(!fixture.locations.install.exists());
     fs::remove_file(fixture.bootstrap()).unwrap();
     fs::write(fixture.locations.shortcut().unwrap(), b"unrelated file").unwrap();
-    assert!(preflight_assets(&fixture.bundle, &fixture.locations).is_err());
+    assert!(preflight_assets(&fixture.bundle, &fixture.locations, false).is_err());
     assert!(
         Locations::new(
             &fixture.locations.qq_root,
@@ -155,6 +488,7 @@ fn install_precommit_failure_removes_staged_runtime_without_touching_original_or
         &modified,
         &bootstrap,
         true,
+        false,
         false,
         |_| Err("injected precommit failure".into()),
     )

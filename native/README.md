@@ -59,7 +59,7 @@ The [Cargo workspace](Cargo.toml) divides these responsibilities among five crat
 
 | Component | Responsibility |
 | --- | --- |
-| [setup](crates/setup/src/lib.rs) | Validate bundles, install and remove owned files, create shortcuts and launch the installed runtime. |
+| [setup](crates/setup/src/lib.rs) | Validate bundles, install, update and remove owned files, create shortcuts and launch the installed runtime. |
 | [launcher](crates/launcher/src/lib.rs) | Validate the installation, create QQ, map the payload, coordinate patches and report capture outcomes after exit. |
 | [payload](crates/payload/src/lib.rs) | Intercept startup, register the binding, manage hook lifetimes and capture DLVM programs. |
 | [platform](crates/platform/src/lib.rs) | Share bootstrap/coordinator ABIs and generate typed compatibility-profile constants. |
@@ -181,4 +181,4 @@ native/build/rust/release/phantomloader.exe -profile-hash
 native/build/rust/release/phantomloader.exe -exe "C:/Program Files/Tencent/QQNT/QQ.exe" -check
 ```
 
-For normal operation, use the installed `PhantomLoader.exe launch` command or shortcut, which supplies the distribution configuration while the launcher remains alive for hook coordination. Argument handling is defined in [cli.rs](crates/launcher/src/cli.rs), installed configuration is described in [the distribution reference](../docs/distribution.md), and payload diagnostics are written to `%TEMP%/PhantomLoaderQQNT.log`.
+For normal operation, use the installed `PhantomLoader.exe launch` command or shortcut, which supplies the distribution configuration while the launcher remains alive for hook coordination. `PhantomLoader.exe <QQNT-path> [QQ arguments...]` and `launch --qq-root <path> -- [QQ arguments...]` start an installed runtime directly and forward QQ arguments; portable installations keep the runtime and profile beneath the QQNT root with no absolute paths in the receipt. Argument handling is defined in [cli.rs](crates/setup/src/cli.rs), launcher arguments in [launcher cli.rs](crates/launcher/src/cli.rs), and installed configuration in [the distribution reference](../docs/distribution.md). Payload diagnostics are written to `%TEMP%/PhantomLoaderQQNT.log`.

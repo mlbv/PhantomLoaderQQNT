@@ -428,14 +428,20 @@ pub fn launch(
     payload: &Path,
     profile: &Path,
     captures: &Path,
+    arguments: &[OsString],
 ) -> Result<u32> {
-    let status = Command::new(injector)
+    let mut command = Command::new(injector);
+    command
         .arg("-exe")
         .arg(qq_root.join("QQ.exe"))
         .arg("-payload")
         .arg(payload)
         .arg("-capture-directory")
-        .arg(captures)
+        .arg(captures);
+    if !arguments.is_empty() {
+        command.arg("--").args(arguments);
+    }
+    let status = command
         .env("PHANTOMLOADERQQNT_PROFILE", profile)
         .current_dir(qq_root)
         .creation_flags(CREATE_NO_WINDOW)
